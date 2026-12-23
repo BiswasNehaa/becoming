@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useSaveForm } from "@/hooks/useSaveForm";
+import { AccountScope } from "@/hooks/useAuth";
 import { diffCollection } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
 import { replaceSleepSession, sleepBlocks, sleepOverlaps, sleepSessions, sleepSummary, type SleepSession } from "@/lib/sleep";
+import { clearSleepDraft, keepSleepDraft, readSleepDrafts, type PendingSleepDraft, type SleepFormDraft } from "@/lib/sleepDrafts";
 import { makeId, useCollection } from "@/lib/store";
 import { formatClock, formatDuration, minutesToTimeString, timeStringToMinutes } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
@@ -36,16 +38,25 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
   targetHours: number | null;
   initialEditId?: string;
 }) {
+  const scope = useContext(AccountScope);
+  const [restored] = useState(() => {
+    try {
+      const pending = readSleepDrafts(localStorage, scope);
+      return initialEditId ? pending.find((item) => item.id === initialEditId) : pending[0];
+    } catch {
+      return undefined;
+    }
+  });
   const { items, ready, loading, refresh, setItems, syncError } = useCollection<TimeEntry>("time_entries");
   const { save, saving } = useSaveForm();
   const id = useId();
   const card = useRef<HTMLDivElement>(null);
-  const draftId = useRef<string | null>(null);
-  const attempted = useRef<{ before: TimeEntry[]; blocks: TimeEntry[] } | null>(null);
+  const draftId = useRef<string | null>(restored?.id ?? null);
+  const attempted = useRef<PendingSleepDraft["attempted"]>(restored?.attempted ?? null);
   const [editId, setEditId] = useState(initialEditId);
-  const [editSnapshot, setEditSnapshot] = useState<SleepSession>();
-  const [draft, setDraft] = useState<ReturnType<typeof formFor>>();
-  const [error, setError] = useState("");
+  const [editSnapshot, setEditSnapshot] = useState<SleepSession | undefined>(() => restored && sleepSessions(restored.original)[0]);
+  const [draft, setDraft] = useState<SleepFormDraft | undefined>(restored?.form);
+  const [error, setError] = useState(restored ? "Your unfinished sleep draft was restored. Review it and save again to finish." : "");
   const [overlap, setOverlap] = useState<TimeEntry[]>([]);
   const [deletePending, setDeletePending] = useState<SleepSession>();
   const sessions = useMemo(() => sleepSessions(items), [items]);
@@ -59,6 +70,15 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
   }, [initialEditId]);
 
   function reset() {
+    const sessionId = editing?.id ?? draftId.current;
+    if (sessionId) {
+      try {
+        clearSleepDraft(localStorage, scope, sessionId);
+      } catch {
+        setError("Couldn’t clear the saved draft from this browser.");
+        return;
+      }
+    }
     setEditId(undefined);
     setEditSnapshot(undefined);
     setDraft(undefined);
@@ -69,10 +89,25 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
     attempted.current = null;
   }
 
+  function persist(form: SleepFormDraft, sessionId = editing?.id ?? (draftId.current ??= makeId())) {
+    try {
+      keepSleepDraft(localStorage, scope, {
+        id: sessionId, form, original: editing?.blocks ?? [],
+        attempted: attempted.current,
+      });
+      return true;
+    } catch {
+      setError("Couldn’t keep this sleep draft in this browser. Free up browser storage before saving.");
+      return false;
+    }
+  }
+
   function change(field: "bedtime" | "wakeTime" | "note", value: string) {
-    setDraft({ ...form, [field]: value });
+    const next = { ...form, [field]: value };
+    setDraft(next);
     setError("");
     setOverlap([]);
+    persist(next);
   }
 
   function saveSleep() {
@@ -91,12 +126,13 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
       setError("");
       setDraft(form);
       setEditSnapshot(editing);
+      if (!persist(form, sessionId)) return false;
       const latest = await refresh();
       if (!latest) {
         setError("Couldn’t check the time log. Try saving again.");
         return false;
       }
-      const current = latest.filter((entry) => entry.categoryId === "sleep" && (entry.sleep?.groupId ?? entry.id) === sessionId);
+      const current = sleepSessions(latest).find((session) => session.id === sessionId)?.blocks ?? [];
       const lastAttempt = attempted.current;
       const original = lastAttempt?.before ?? editing?.blocks ?? [];
       // A hosted retry can see the old group minus obsolete fragments if
@@ -112,6 +148,7 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
         return false;
       }
       attempted.current = { before: current, blocks };
+      if (!persist(form, sessionId)) return false;
       const next = replaceSleepSession(latest, sessionId, blocks);
       const changes = diffCollection(latest, next);
       const conditional = changes.upserts.length === 1 && !changes.removedIds.length;

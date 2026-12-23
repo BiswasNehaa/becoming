@@ -633,6 +633,9 @@ test("a partial sleep edit reloads the saved fragments and Save again repairs th
   await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
   await card.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true }).waitFor();
   await card.getByText("Last night: 0.5 h / 7 h target", { exact: true }).waitFor();
+  await page.goto(`${base}/nutrition`);
+  await page.goto(`${base}/health`);
+  await card.getByText("Your unfinished sleep draft was restored. Review it and save again to finish.", { exact: true }).waitFor();
   assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "03:00");
   assert.equal(await card.getByLabel("Wake-up time", { exact: true }).inputValue(), "10:00");
   await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
@@ -640,6 +643,35 @@ test("a partial sleep edit reloads the saved fragments and Save again repairs th
   assert.deepEqual(rows.get("time_entries")?.find(({ id }) => id === "work"), other);
   assert.equal(rows.get("time_entries")?.length, 2);
   assert.equal(rows.get("time_entries")?.find(({ id }) => id === "night")?.endMin, 600);
+  assert.equal(await page.evaluate(() => localStorage.getItem("becoming:pending-sleep-drafts:local")), null);
+  await page.reload();
+  await card.getByRole("heading", { name: "Log sleep", exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "");
+});
+
+test("older sleep split at midnight can be opened from the time log and edited as one night", async () => {
+  const { page, rows } = await openApp({
+    time_entries: [
+      { id: "late", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep" },
+      { id: "early", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep" },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(base);
+  await page.getByRole("link", { name: "Manage sleep", exact: true }).click();
+  const card = page.locator("#sleep");
+  await card.getByRole("heading", { name: "Edit sleep", exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "23:30");
+  await card.getByText("Last night: 7 h / 7 h target", { exact: true }).waitFor();
+  await card.getByLabel("Wake-up time", { exact: true }).fill("07:00");
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("Last night: 7.5 h / 7 h target", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.length, 2);
+  assert(!rows.get("time_entries")?.some(({ id }) => id === "early"));
+  await card.getByRole("button", { name: "Delete sleep", exact: true }).click();
+  await card.getByRole("button", { name: "Delete all sleep blocks", exact: true }).click();
+  await card.getByText("No sleep logged for this wake-up day.", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries"), []);
 });
 
 test("a corrected sleep draft survives repeated replacement failures and repairs on retry", async () => {
