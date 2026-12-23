@@ -10,20 +10,22 @@ import { ReminderList } from "@/components/reminders/ReminderList";
 import type { Reminder } from "@/lib/reminders";
 
 export function Reminders() {
-  const { reminders, setReminders, remindersSyncError: syncError, remindersLoading: loading } = useOutletContext<RemindersContext>();
+  const { reminders, setReminders, remindersSyncError: syncError, remindersLoading: loading, remindersReady: ready } = useOutletContext<RemindersContext>();
   const [editingReminder, setEditingReminder] = useState<Reminder | null>(null);
 
-  function saveReminder(reminder: Reminder) {
-    setReminders((prev) => {
+  async function saveReminder(reminder: Reminder) {
+    const saved = await setReminders((prev) => {
       const exists = prev.some((r) => r.id === reminder.id);
-      return exists ? prev.map((r) => (r.id === reminder.id ? reminder : r)) : [...prev, reminder];
+      return exists ? prev.map((r) => (r.id === reminder.id ? { ...reminder, lastNotifiedDate: r.lastNotifiedDate } : r)) : [...prev, reminder];
     });
-    setEditingReminder(null);
+    if (saved) setEditingReminder((current) => current?.id === reminder.id ? null : current);
+    return saved;
   }
 
-  function deleteReminder(id: string) {
-    setReminders((prev) => prev.filter((r) => r.id !== id));
-    if (editingReminder?.id === id) setEditingReminder(null);
+  async function deleteReminder(id: string) {
+    if (await setReminders((prev) => prev.filter((r) => r.id !== id))) {
+      setEditingReminder((current) => current?.id === id ? null : current);
+    }
   }
 
   return (
@@ -48,7 +50,7 @@ export function Reminders() {
           <CardTitle className="font-display text-lg font-semibold">{editingReminder ? "Edit reminder" : "Add a reminder"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <ReminderForm editingReminder={editingReminder} onSave={saveReminder} onCancelEdit={() => setEditingReminder(null)} />
+          {ready && <ReminderForm key={editingReminder?.id ?? "new"} editingReminder={editingReminder} onSave={saveReminder} onCancelEdit={() => setEditingReminder(null)} />}
         </CardContent>
       </Card>
 

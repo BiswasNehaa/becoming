@@ -4,8 +4,12 @@ import { Calendar, Check, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { useSaveForm } from "@/hooks/useSaveForm";
+import { useTodayId } from "@/hooks/useTodayId";
 import type { CalendarEvent } from "@/lib/calendarEvents";
+import { dayIdAt } from "@/lib/dates";
 import { makeId, todayId, useCollection } from "@/lib/store";
+import { timeStringToMinutes } from "@/lib/timeMath";
 import { PRIORITIES, sortByPriority, type Priority, type TodoItem } from "@/lib/todos";
 import { cn } from "@/lib/utils";
 
@@ -15,28 +19,31 @@ function nextPriority(current: Priority | undefined): Priority | undefined {
 }
 
 export function TodoList() {
-  const { items, setItems, loading, syncError } = useCollection<TodoItem>("todos");
+  const { items, setItems, loading, ready, syncError } = useCollection<TodoItem>("todos");
   const { items: events } = useCollection<CalendarEvent>("calendar_events");
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
+  const { save, saving } = useSaveForm();
 
-  const today = todayId();
+  const today = useTodayId();
   const open = sortByPriority(items.filter((t) => !t.done));
   const doneToday = items.filter((t) => t.done && t.completedDate === today);
-  const todayEvents = events.filter((e) => e.date === today).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const todayEvents = events.filter((e) => (e.time ? dayIdAt(e.date, timeStringToMinutes(e.time)) : e.date) === today)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
 
-  function addTodo(e: React.FormEvent) {
+  async function addTodo(e: React.FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
-    const next: TodoItem = { id: makeId(), text: text.trim(), done: false, createdDate: today, priority };
-    setItems((prev) => [...prev, next]);
+    const next: TodoItem = { id: makeId(), text: text.trim(), done: false, createdDate: todayId(), priority };
+    if (!await save(() => setItems((prev) => [...prev, next]))) return;
     setText("");
     setPriority(undefined);
   }
 
   function toggle(id: string) {
+    const completedDate = todayId();
     setItems((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, done: !t.done, completedDate: !t.done ? today : undefined } : t)),
+      prev.map((t) => (t.id === id ? { ...t, done: !t.done, completedDate: !t.done ? completedDate : undefined } : t)),
     );
   }
 
@@ -53,7 +60,7 @@ export function TodoList() {
       <SyncErrorBanner error={syncError} />
 
       <form onSubmit={addTodo} className="mb-3 flex gap-2">
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add something for today…" className="flex-1" />
+        <Input value={text} onChange={(e) => setText(e.target.value)} disabled={saving} placeholder="Add something for today…" className="flex-1" />
         <div className="flex shrink-0 items-center gap-1 rounded-md border border-input px-1.5">
           {PRIORITIES.map((p) => (
             <button
@@ -61,6 +68,7 @@ export function TodoList() {
               type="button"
               aria-label={`${p.label} priority`}
               aria-pressed={priority === p.id}
+              disabled={saving}
               onClick={() => setPriority((cur) => (cur === p.id ? undefined : p.id))}
               className="grid size-6 place-items-center"
             >
@@ -76,7 +84,7 @@ export function TodoList() {
             </button>
           ))}
         </div>
-        <Button type="submit" size="icon" aria-label="Add to-do">
+        <Button type="submit" size="icon" aria-label="Add to-do" disabled={!ready || saving}>
           <Plus className="size-4" />
         </Button>
       </form>

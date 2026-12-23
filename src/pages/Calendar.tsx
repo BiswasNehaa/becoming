@@ -9,10 +9,11 @@ import { EventForm } from "@/components/calendar/EventForm";
 import { MonthGrid } from "@/components/calendar/MonthGrid";
 import { EventList } from "@/components/calendar/EventList";
 import type { CalendarEvent } from "@/lib/calendarEvents";
-import { todayId, useCollection } from "@/lib/store";
+import { calendarDateId } from "@/lib/dates";
+import { useCollection } from "@/lib/store";
 
 export function Calendar() {
-  const { items: events, setItems: setEvents, loading, syncError } = useCollection<CalendarEvent>("calendar_events");
+  const { items: events, setItems: setEvents, loading, ready, syncError } = useCollection<CalendarEvent>("calendar_events");
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   // Date the pop-up is adding to; null means no "add" pop-up is open.
   const [addDate, setAddDate] = useState<string | null>(null);
@@ -24,17 +25,17 @@ export function Calendar() {
     setAddDate(null);
   }
 
-  function saveEvent(event: CalendarEvent) {
-    setEvents((prev) => {
+  async function saveEvent(event: CalendarEvent) {
+    const saved = await setEvents((prev) => {
       const exists = prev.some((e) => e.id === event.id);
       return exists ? prev.map((e) => (e.id === event.id ? event : e)) : [...prev, event];
     });
-    closeDialog();
+    if (saved) closeDialog();
+    return saved;
   }
 
-  function deleteEvent(id: string) {
-    setEvents((prev) => prev.filter((e) => e.id !== id));
-    if (editingEvent?.id === id) closeDialog();
+  async function deleteEvent(id: string) {
+    if (await setEvents((prev) => prev.filter((e) => e.id !== id)) && editingEvent?.id === id) closeDialog();
   }
 
   return (
@@ -44,7 +45,7 @@ export function Calendar() {
       <Card className="glass-panel rounded-3xl border-0 p-4 shadow-none sm:p-8">
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : (
+        ) : ready && (
           <>
             <MonthGrid events={events} onPickDate={setAddDate} onEditEvent={setEditingEvent} />
             <p className="mt-3 text-center text-xs text-muted-foreground">Click any date to add something. It&rsquo;ll also show up in that day&rsquo;s to-do.</p>
@@ -55,7 +56,7 @@ export function Calendar() {
       <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="flex-row items-center justify-between space-y-0 p-0">
           <CardTitle className="font-display text-lg font-semibold">All events</CardTitle>
-          <Button type="button" size="sm" onClick={() => setAddDate(todayId())}>
+          <Button type="button" size="sm" disabled={!ready} onClick={() => setAddDate(calendarDateId())}>
             <Plus className="size-4" /> Add event
           </Button>
         </CardHeader>
@@ -70,6 +71,7 @@ export function Calendar() {
             <DialogTitle>{editingEvent ? "Edit event" : "Add an event"}</DialogTitle>
             <DialogDescription>Meetings, deadlines, anything date-specific.</DialogDescription>
           </DialogHeader>
+          <SyncErrorBanner error={syncError} />
           <EventForm key={editingEvent?.id ?? addDate ?? "closed"} editingEvent={editingEvent} presetDate={addDate ?? undefined} onSave={saveEvent} onCancelEdit={closeDialog} />
           {editingEvent && (
             <Button type="button" variant="ghost" className="justify-self-start text-destructive" onClick={() => deleteEvent(editingEvent.id)}>

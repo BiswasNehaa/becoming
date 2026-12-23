@@ -1,4 +1,5 @@
 import { getCategory, type Category } from "@/lib/categories";
+import { DAY_START_MIN } from "@/lib/dates";
 import { formatClock, formatDuration, MINUTES_IN_DAY } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -11,7 +12,7 @@ export function DayTimeline({ entries, categories }: { entries: TimeEntry[]; cat
       <div className="relative h-10 w-full overflow-hidden rounded-xl bg-accent">
         {entries.map((entry) => {
           const category = getCategory(entry.categoryId, categories);
-          const left = (entry.startMin / MINUTES_IN_DAY) * 100;
+          const left = ((entry.startMin - DAY_START_MIN) / MINUTES_IN_DAY) * 100;
           const width = ((entry.endMin - entry.startMin) / MINUTES_IN_DAY) * 100;
           return (
             <div
@@ -30,7 +31,7 @@ export function DayTimeline({ entries, categories }: { entries: TimeEntry[]; cat
             className={cn("absolute -translate-x-1/2", minute === 0 && "translate-x-0", minute === MINUTES_IN_DAY && "-translate-x-full")}
             style={{ left: `${(minute / MINUTES_IN_DAY) * 100}%` }}
           >
-            {formatClock(minute === MINUTES_IN_DAY ? 0 : minute)}
+            {formatClock(minute + DAY_START_MIN)}
           </span>
         ))}
       </div>

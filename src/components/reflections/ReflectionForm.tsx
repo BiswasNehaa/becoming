@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -6,19 +6,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { CHECK_ITEMS, MOODS, PRODUCTIVITY_LEVELS, type DailyReflection } from "@/lib/reflections";
 import { cn } from "@/lib/utils";
 
-export function ReflectionForm({ reflection, onSave }: { reflection: DailyReflection; onSave: (r: DailyReflection) => void }) {
+export function ReflectionForm({ reflection, onSave }: { reflection: DailyReflection; onSave: (r: DailyReflection) => Promise<boolean> }) {
   const [draft, setDraft] = useState(reflection);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
-    setDraft(reflection);
-    setSavedAt(null);
-  }, [reflection]);
-
-  function save(next: DailyReflection) {
+  async function save(next: DailyReflection) {
     setDraft(next);
-    onSave(next);
-    setSavedAt(Date.now());
+    setSaved(false);
+    if (await onSave(next)) setSaved(true);
   }
 
   return (
@@ -115,7 +110,7 @@ export function ReflectionForm({ reflection, onSave }: { reflection: DailyReflec
         <Button type="button" onClick={() => save(draft)}>
           Save reflection
         </Button>
-        {savedAt && <span className="text-xs text-muted-foreground">Saved.</span>}
+        {saved && <span className="text-xs text-muted-foreground">Saved.</span>}
       </div>
     </div>
   );

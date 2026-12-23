@@ -3,15 +3,13 @@ import { Link } from "react-router-dom";
 
 import { Card } from "@/components/ui/card";
 import { totalCaloriesBurned, type ExerciseEntry, type StepsLog } from "@/lib/health";
-import { todayId, useCollection } from "@/lib/store";
+import { useCollection } from "@/lib/store";
 
-export function HealthSnapshot() {
-  const { items: allExercise } = useCollection<ExerciseEntry>("exercise_entries");
+export function HealthSnapshot({ exercise, date }: { exercise: ExerciseEntry[]; date: string }) {
   const { items: allSteps } = useCollection<StepsLog>("steps_logs");
 
-  const today = todayId();
-  const caloriesBurned = totalCaloriesBurned(allExercise.filter((e) => e.date === today));
-  const steps = allSteps.find((s) => s.date === today)?.steps ?? 0;
+  const caloriesBurned = totalCaloriesBurned(exercise.filter((e) => e.date === date));
+  const steps = allSteps.find((s) => s.date === date)?.steps ?? 0;
 
   return (
     <Link to="/health">

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Login } from "@/pages/Login";
-import { useAuth } from "@/hooks/useAuth";
+import { AccountScope, useAuth } from "@/hooks/useAuth";
 import { isHosted } from "@/lib/supabaseClient";
 
 /** Passes children through untouched in local-only mode; requires a signed-in
@@ -12,5 +12,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!isHosted) return <>{children}</>;
   if (loading) return null;
   if (!session) return <Login />;
-  return <>{children}</>;
+  return <AccountScope.Provider key={session.user.id} value={session.user.id}>{children}</AccountScope.Provider>;
 }

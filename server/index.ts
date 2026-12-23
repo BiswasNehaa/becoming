@@ -1,18 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 import cors from "cors";
 import express from "express";
+
+import { applyCollectionChanges, type WithId } from "../src/lib/collectionChanges.js";
 
 /**
  * A tiny local data API for Becoming.
  *
  * Every module (habits, reading, learning, nutrition, reflections...)
  * stores its records as a JSON array in data/<collection>.json. The React
- * app reads/writes through these endpoints (see src/lib/store.ts), and so
- * can a person editing the files directly (e.g. Claude, appending an entry
- * on your behalf when you describe it in chat) — a page reload always picks
- * up whatever is on disk.
+ * app reads/writes through these endpoints (see src/lib/store.ts).
  */
 
 const PORT = 4321;
@@ -25,18 +25,31 @@ function collectionPath(name: string) {
   return path.join(DATA_DIR, `${name}.json`);
 }
 
-function readCollection(name: string): unknown[] {
+function hasId(value: unknown): value is WithId {
+  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string";
+}
+
+function readCollection(name: string): WithId[] {
   try {
     const raw = fs.readFileSync(collectionPath(name), "utf-8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(hasId)) throw new Error("Invalid collection data.");
+    return parsed;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
   }
 }
 
-function writeCollection(name: string, items: unknown[]) {
-  fs.writeFileSync(collectionPath(name), JSON.stringify(items, null, 2), "utf-8");
+function writeCollection(name: string, items: WithId[]) {
+  const target = collectionPath(name);
+  const temp = `${target}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(items, null, 2), "utf-8");
+    fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
 }
 
 const app = express();
@@ -52,19 +65,26 @@ app.get("/api/collections/:name", (req, res) => {
   res.json(readCollection(name));
 });
 
-app.put("/api/collections/:name", (req, res) => {
+app.patch("/api/collections/:name", (req, res) => {
   const { name } = req.params;
   if (!COLLECTION_NAME.test(name)) {
     res.status(400).json({ error: "invalid collection name" });
     return;
   }
-  if (!Array.isArray(req.body)) {
-    res.status(400).json({ error: "body must be a JSON array" });
+  const { upserts, removedIds } = req.body ?? {};
+  if (!Array.isArray(upserts) || !upserts.every(hasId) || !Array.isArray(removedIds) || !removedIds.every((id) => typeof id === "string")) {
+    res.status(400).json({ error: "invalid collection changes" });
     return;
   }
-  writeCollection(name, req.body);
-  res.json({ ok: true, count: req.body.length });
+  const items = applyCollectionChanges(readCollection(name), { upserts, removedIds });
+  writeCollection(name, items);
+  res.json(items);
 });
+
+app.use(((err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ error: "Could not access the collection." });
+}) satisfies express.ErrorRequestHandler);
 
 app.listen(PORT, () => {
   console.log(`[becoming-api] listening on http://localhost:${PORT} — data dir: ${DATA_DIR}`);

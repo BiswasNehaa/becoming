@@ -1,3 +1,11 @@
+export type RunDetails = {
+  distanceKm?: number;
+  effort?: number;
+  runIntervalMin?: number;
+  walkIntervalMin?: number;
+  repeats?: number;
+};
+
 /** One workout/activity logged for a day — calories burned is a manual
  * estimate (same trust model as food calories: you know your effort better
  * than a generic formula would), not computed from a MET table. */
@@ -8,9 +16,23 @@ export type ExerciseEntry = {
   durationMin: number;
   caloriesBurned: number;
   notes?: string;
+  run?: RunDetails;
 };
 
 export const COMMON_ACTIVITIES = ["Walk", "Run", "Gym", "Yoga", "Cycling", "Swimming", "Sports"];
+
+export function isRunActivity(activity: string): boolean {
+  return /\b(?:run|running|jog|jogging)\b/i.test(activity);
+}
+
+export function formatRunPace(durationMin: number, distanceKm?: number): string | null {
+  if (!Number.isFinite(durationMin) || durationMin <= 0 || !distanceKm || !Number.isFinite(distanceKm) || distanceKm <= 0) return null;
+  const secondsPerKm = Math.round(durationMin * 60 / distanceKm);
+  if (!Number.isFinite(secondsPerKm) || secondsPerKm === 0) return null;
+  const minutes = Math.floor(secondsPerKm / 60);
+  const seconds = String(secondsPerKm % 60).padStart(2, "0");
+  return `${minutes}:${seconds} /km`;
+}
 
 export function totalCaloriesBurned(entries: ExerciseEntry[]): number {
   return entries.reduce((sum, e) => sum + e.caloriesBurned, 0);

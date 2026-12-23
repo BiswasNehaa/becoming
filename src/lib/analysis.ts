@@ -1,6 +1,7 @@
 import type { Book, ReadingSession } from "@/lib/reading";
 import type { ExerciseEntry, StepsLog } from "@/lib/health";
 import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import type { DailyReflection } from "@/lib/reflections";
 import { lastDateIds } from "@/lib/streaks";
@@ -17,6 +18,7 @@ export const PERIOD_DAYS: Record<AnalysisPeriod, number> = {
 export type AnalysisData = {
   entries: TimeEntry[];
   practices: Practice[];
+  practiceDays: PracticeDays;
   food: FoodEntry[];
   water: WaterEntry[];
   books: Book[];
@@ -41,10 +43,9 @@ function hasReflectionContent(r: DailyReflection | undefined): boolean {
 
 export function computeDomainStats(days: string[], data: AnalysisData): DomainStat[] {
   const daySet = new Set(days);
-  const practiceIds = new Set(data.practices.map((p) => p.id));
   const learningIds = new Set(practiceIdsMatching(data.practices, "learning", LEARNING_LABELS));
 
-  const practiceDates = new Set(data.entries.filter((e) => daySet.has(e.date) && practiceIds.has(e.categoryId)).map((e) => e.date));
+  const practiceDates = days.filter((date) => data.practices.some((practice) => data.practiceDays.get(practice.id)?.has(date)));
   const learningMinutes = data.entries.filter((e) => daySet.has(e.date) && learningIds.has(e.categoryId)).reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
   const learningDates = new Set(data.entries.filter((e) => daySet.has(e.date) && learningIds.has(e.categoryId)).map((e) => e.date));
 
@@ -66,7 +67,7 @@ export function computeDomainStats(days: string[], data: AnalysisData): DomainSt
 
   const totalDays = days.length;
   return [
-    { key: "practices", label: "Practices", color: "var(--glow)", daysActive: practiceDates.size, totalDays, detail: `${data.practices.length} streak${data.practices.length === 1 ? "" : "s"} tracked` },
+    { key: "practices", label: "Practices", color: "var(--glow)", daysActive: practiceDates.length, totalDays, detail: `${data.practices.length} streak${data.practices.length === 1 ? "" : "s"} tracked` },
     { key: "nutrition", label: "Nutrition", color: "var(--sage)", daysActive: nutritionDates.size, totalDays, detail: `${Math.round(totalCalories).toLocaleString()} kcal logged` },
     { key: "reading", label: "Reading", color: "var(--sky)", daysActive: readingDates.size, totalDays, detail: `${pagesRead} pages read` },
     { key: "learning", label: "Learning", color: "var(--violet)", daysActive: learningDates.size, totalDays, detail: `${learningMinutes}m logged` },
@@ -98,10 +99,10 @@ export function generateAnalysisMovements(thisPeriod: DomainStat[], lastPeriod: 
   return { improving, lagging };
 }
 
-export function periodDateRanges(period: AnalysisPeriod): { thisPeriod: string[]; lastPeriod: string[] } {
+export function periodDateRanges(period: AnalysisPeriod, today: string): { thisPeriod: string[]; lastPeriod: string[] } {
   const n = PERIOD_DAYS[period];
   return {
-    thisPeriod: lastDateIds(n),
-    lastPeriod: lastDateIds(n * 2).slice(0, n),
+    thisPeriod: lastDateIds(n, today),
+    lastPeriod: lastDateIds(n * 2, today).slice(0, n),
   };
 }

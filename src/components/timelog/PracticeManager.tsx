@@ -3,6 +3,7 @@ import { GraduationCap, Plus, Salad, Star, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { PRACTICE_ICON_KEYS, PRACTICE_ICONS, type Practice, type PracticeIconKey } from "@/lib/practices";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +14,7 @@ export function PracticeManager({
   onToggleLearning,
 }: {
   practices: Practice[];
-  onAdd: (label: string, icon: PracticeIconKey, nutritionLinked?: boolean) => void;
+  onAdd: (label: string, icon: PracticeIconKey, nutritionLinked?: boolean) => Promise<Practice | null>;
   onRemove: (id: string) => void;
   onToggleLearning: (id: string, value: boolean) => void;
 }) {
@@ -21,11 +22,12 @@ export function PracticeManager({
   const [label, setLabel] = useState("");
   const [icon, setIcon] = useState<PracticeIconKey>("sparkles");
   const [nutritionLinked, setNutritionLinked] = useState(false);
+  const { save, saving } = useSaveForm();
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!label.trim()) return;
-    onAdd(label.trim(), icon, nutritionLinked || undefined);
+    if (!await save(async () => !!await onAdd(label.trim(), icon, nutritionLinked || undefined))) return;
     setLabel("");
     setIcon("sparkles");
     setNutritionLinked(false);
@@ -102,7 +104,7 @@ export function PracticeManager({
           >
             <Salad className="size-3" /> Nutrition
           </button>
-          <Button type="submit" size="sm" className="h-6 rounded-full px-2.5 text-xs">
+          <Button type="submit" size="sm" disabled={saving} className="h-6 rounded-full px-2.5 text-xs">
             Add
           </Button>
           <button type="button" aria-label="Cancel" onClick={() => setAdding(false)} className="grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-line">

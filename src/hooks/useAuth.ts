@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
 import { supabase } from "@/lib/supabaseClient";
+
+export const AccountScope = createContext("local");
 
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);

@@ -16,52 +16,54 @@ import { useCollection } from "@/lib/store";
 import { DEFAULT_TARGETS, totalMacros, type FoodEntry, type NutritionTargets, type WaterEntry } from "@/lib/nutrition";
 
 export function Nutrition() {
-  const { viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
-  const { items: allFood, setItems: setAllFood, loading, syncError: foodSyncError } = useCollection<FoodEntry>("food_entries");
-  const { items: allWater, setItems: setAllWater, syncError: waterSyncError } = useCollection<WaterEntry>("water_entries");
-  const { items: targetDocs, setItems: setTargetDocs, syncError: targetsSyncError } = useCollection<NutritionTargets>("nutrition_targets");
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const { items: allFood, setItems: setAllFood, loading, ready: foodReady, syncError: foodSyncError } = useCollection<FoodEntry>("food_entries");
+  const { items: allWater, setItems: setAllWater, ready: waterReady, syncError: waterSyncError } = useCollection<WaterEntry>("water_entries");
+  const { items: targetDocs, setItems: setTargetDocs, ready: targetsReady, syncError: targetsSyncError } = useCollection<NutritionTargets>("nutrition_targets");
   const [editingEntry, setEditingEntry] = useState<FoodEntry | null>(null);
 
   // Merge (not just fall back to) DEFAULT_TARGETS — an existing saved doc
   // from before waterMl was added won't have that field, and a bare `??`
   // would leave it undefined instead of picking up the new default.
-  const targets = { ...DEFAULT_TARGETS, ...targetDocs[0] };
+  const targets = useMemo(() => ({ ...DEFAULT_TARGETS, ...targetDocs[0] }), [targetDocs]);
   const dayFood = useMemo(() => allFood.filter((e) => e.date === viewDate), [allFood, viewDate]);
   const dayWater = useMemo(() => allWater.filter((e) => e.date === viewDate), [allWater, viewDate]);
   const totals = useMemo(() => totalMacros(dayFood), [dayFood]);
 
   const { weeklyReview, weekOverDays, monthOverDays } = useMemo(() => {
-    const thisWeekDays = lastDateIds(7);
-    const lastWeekDays = lastDateIds(14).slice(0, 7);
+    const thisWeekDays = lastDateIds(7, today);
+    const lastWeekDays = lastDateIds(14, today).slice(0, 7);
     const thisWeek = computeNutritionWeekStats(allFood, allWater, thisWeekDays, targets);
     const lastWeek = computeNutritionWeekStats(allFood, allWater, lastWeekDays, targets);
-    const thisMonth = computeNutritionWeekStats(allFood, allWater, lastDateIds(30), targets);
+    const thisMonth = computeNutritionWeekStats(allFood, allWater, lastDateIds(30, today), targets);
     return {
       weeklyReview: generateNutritionWeeklyReview(thisWeek, lastWeek, targets, thisWeekDays.length),
       weekOverDays: thisWeek.daysOverTarget,
       monthOverDays: thisMonth.daysOverTarget,
     };
-  }, [allFood, allWater, targets]);
+  }, [allFood, allWater, targets, today]);
 
-  function saveEntry(entry: FoodEntry) {
-    setAllFood((prev) => {
+  async function saveEntry(entry: FoodEntry) {
+    const saved = await setAllFood((prev) => {
       const exists = prev.some((e) => e.id === entry.id);
       return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
     });
-    setEditingEntry(null);
+    if (saved) setEditingEntry((current) => current?.id === entry.id ? null : current);
+    return saved;
   }
 
-  function deleteEntry(id: string) {
-    setAllFood((prev) => prev.filter((e) => e.id !== id));
-    if (editingEntry?.id === id) setEditingEntry(null);
+  async function deleteEntry(id: string) {
+    if (await setAllFood((prev) => prev.filter((e) => e.id !== id))) {
+      setEditingEntry((current) => current?.id === id ? null : current);
+    }
   }
 
   function saveTargets(next: NutritionTargets) {
-    setTargetDocs([next]);
+    return setTargetDocs((prev) => [{ ...prev[0], ...next, id: prev[0]?.id ?? next.id }, ...prev.slice(1)]);
   }
 
   function addWater(entry: WaterEntry) {
-    setAllWater((prev) => [...prev, entry]);
+    return setAllWater((prev) => [...prev, entry]);
   }
 
   function removeWater(id: string) {
@@ -79,11 +81,11 @@ export function Nutrition() {
         ) : (
           <>
             <MacroSummary totals={totals} targets={targets} />
-            <WaterTracker date={viewDate} entries={dayWater} targetMl={targets.waterMl} onAdd={addWater} onRemove={removeWater} />
+            {waterReady && <WaterTracker key={viewDate} date={viewDate} entries={dayWater} targetMl={targets.waterMl} onAdd={addWater} onRemove={removeWater} />}
           </>
         )}
         <div className="mt-4 border-t border-line pt-4">
-          <TargetsEditor targets={targets} onSave={saveTargets} />
+          {targetsReady && <TargetsEditor targets={targets} onSave={saveTargets} />}
         </div>
       </Card>
 
@@ -92,7 +94,7 @@ export function Nutrition() {
           <CardTitle className="font-display text-lg font-semibold">{editingEntry ? "Edit food" : "Log food"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <FoodEntryForm date={viewDate} editingEntry={editingEntry} onSave={saveEntry} onCancelEdit={() => setEditingEntry(null)} />
+          {foodReady && <FoodEntryForm key={editingEntry?.id ?? viewDate} date={viewDate} editingEntry={editingEntry} onSave={saveEntry} onCancelEdit={() => setEditingEntry(null)} />}
         </CardContent>
       </Card>
 

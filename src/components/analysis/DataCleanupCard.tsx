@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 
+import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cutoffDate, pruneOldData, scanPrunableData, type PruneScan } from "@/lib/dataPruning";
+import { formatDateId } from "@/lib/dates";
 
 function formatCutoff(dateId: string): string {
-  return new Date(`${dateId}T00:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  return formatDateId(dateId, { month: "long", day: "numeric", year: "numeric" });
 }
 
 export function DataCleanupCard() {
@@ -14,20 +16,25 @@ export function DataCleanupCard() {
   const [confirming, setConfirming] = useState(false);
   const [pruning, setPruning] = useState(false);
   const [removedCount, setRemovedCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    scanPrunableData().then(setScan);
+    scanPrunableData().then(setScan).catch(() => setError("Couldn't check for old entries. Reload to try again."));
   }, []);
 
-  const totalOld = scan?.reduce((sum, s) => sum + s.oldCount, 0) ?? 0;
+  const totalOld = scan?.reduce((sum, s) => sum + s.oldIds.length, 0) ?? 0;
 
   async function handleConfirm() {
+    if (!scan) return;
     setPruning(true);
-    const removed = await pruneOldData();
-    setPruning(false);
-    setConfirming(false);
-    setRemovedCount(removed);
-    scanPrunableData().then(setScan);
+    try {
+      setRemovedCount(await pruneOldData(scan));
+    } catch {
+      setError("Couldn't finish cleanup. Reload to check which entries remain.");
+    } finally {
+      setPruning(false);
+      setConfirming(false);
+    }
   }
 
   return (
@@ -37,7 +44,7 @@ export function DataCleanupCard() {
         Practices, books, and learning topics are never touched, only their day-by-day log entries.
       </p>
 
-      {removedCount !== null ? (
+      {error ? <SyncErrorBanner error={error} /> : removedCount !== null ? (
         <p className="mt-3 text-sm text-sage">Removed {removedCount} old log {removedCount === 1 ? "entry" : "entries"}.</p>
       ) : scan === null ? (
         <p className="mt-3 text-sm text-muted-foreground">Checking…</p>

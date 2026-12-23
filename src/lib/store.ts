@@ -1,150 +1,173 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 
+import { applyCollectionChanges, collectPages, diffCollection, type WithId } from "@/lib/collectionChanges";
 import { isHosted, supabase } from "@/lib/supabaseClient";
 
-/**
- * The data layer every module reads and writes through. Two backends,
- * same interface:
- *
- * - Local (no Supabase configured): a small Express API writing
- *   data/<collection>.json on disk (server/index.ts) — single-user, this
- *   machine only. Also what Claude edits directly when you describe
- *   something in chat instead of using the form.
- * - Hosted (VITE_SUPABASE_URL/ANON_KEY set): one Supabase table
- *   (`records`, see supabase/schema.sql) holding every collection's rows,
- *   scoped by user_id + Row Level Security so each account only ever sees
- *   its own data.
- *
- * Every item in every collection needs a stable string `id` — the hosted
- * backend upserts/deletes by it.
- */
+export { todayId } from "@/lib/dates";
 
-type WithId = { id: string };
+const PAGE_SIZE = 1000;
+type Snapshot<T> = { collection: string; owner: string | null; items: T[] };
+type CollectionUpdate<T> = (prev: T[]) => T[];
+
+export const CollectionLoadErrors = createContext<(key: string, error: string | null) => void>(() => {});
 
 function apiUrl(collection: string) {
   return `/api/collections/${collection}`;
 }
 
-async function currentUserId(): Promise<string | null> {
-  if (!supabase) return null;
-  // getSession (not getUser) so the SDK's own auto-refresh runs first if the
-  // access token has gone stale — a bare getUser() can fail right after a
-  // long-idle tab instead of quietly refreshing.
-  const { data } = await supabase.auth.getSession();
-  return data.session?.user.id ?? null;
+async function currentUserId(client: NonNullable<typeof supabase>): Promise<string> {
+  // Let the SDK refresh an expired access token before querying.
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  if (!data.session) throw new Error("Your session expired — sign in again.");
+  return data.session.user.id;
 }
 
-async function readCollectionLocal<T>(collection: string): Promise<T[]> {
-  const res = await fetch(apiUrl(collection));
-  if (!res.ok) return [];
-  return (await res.json()) as T[];
-}
+export async function loadCollection<T>(collection: string): Promise<Snapshot<T>> {
+  if (!supabase) {
+    const res = await fetch(apiUrl(collection));
+    if (!res.ok) throw new Error(`Read failed (${res.status}).`);
+    const items = await res.json() as T[];
+    if (!Array.isArray(items)) throw new Error("Invalid collection data.");
+    return { collection, owner: null, items };
+  }
 
-async function writeCollectionLocal<T>(collection: string, items: T[]): Promise<void> {
-  const res = await fetch(apiUrl(collection), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(items),
+  const client = supabase;
+  const owner = await currentUserId(client);
+  type Row = { updated_at: string; id: string; data: unknown };
+  // updated_at is the schema's insertion timestamp. Data-only upserts
+  // preserve it, and id breaks ties when several rows were inserted together.
+  const rows = await collectPages<Row>(async (last) => {
+    let query = client.from("records").select("updated_at,id,data").eq("user_id", owner).eq("collection", collection)
+      .order("updated_at").order("id").limit(PAGE_SIZE);
+    if (last) {
+      const id = `"${last.id.replace(/["\\]/g, "\\$&")}"`;
+      query = query.or(`updated_at.gt.${last.updated_at},and(updated_at.eq.${last.updated_at},id.gt.${id})`);
+    }
+    const { data, error } = await query;
+    if (error) throw error;
+    if (!data) throw new Error("No collection data received.");
+    return data;
   });
-  if (!res.ok) throw new Error(`Failed to save ${collection} (${res.status})`);
-}
-
-async function readCollectionHosted<T>(collection: string): Promise<T[]> {
-  if (!supabase) return [];
-  const uid = await currentUserId();
-  if (!uid) return [];
-  const { data, error } = await supabase.from("records").select("data").eq("user_id", uid).eq("collection", collection);
-  if (error || !data) return [];
-  return data.map((row) => row.data as T);
-}
-
-async function writeCollectionHosted<T extends WithId>(collection: string, items: T[]): Promise<void> {
-  if (!supabase) throw new Error("Not connected to your account — nothing was saved.");
-  const uid = await currentUserId();
-  if (!uid) throw new Error("Your session expired — sign in again, then redo this.");
-
-  const { data: existing, error: readError } = await supabase.from("records").select("id").eq("user_id", uid).eq("collection", collection);
-  if (readError) throw readError;
-  const existingIds = new Set((existing ?? []).map((r) => r.id as string));
-  const nextIds = new Set(items.map((i) => i.id));
-  const staleIds = [...existingIds].filter((id) => !nextIds.has(id));
-
-  if (items.length > 0) {
-    const { error: upsertError } = await supabase
-      .from("records")
-      .upsert(
-        items.map((item) => ({ user_id: uid, collection, id: item.id, data: item })),
-        { onConflict: "user_id,collection,id" },
-      );
-    if (upsertError) throw upsertError;
-  }
-  if (staleIds.length > 0) {
-    const { error: deleteError } = await supabase.from("records").delete().eq("user_id", uid).eq("collection", collection).in("id", staleIds);
-    if (deleteError) throw deleteError;
-  }
+  if (owner !== await currentUserId(client)) throw new Error("Your account changed while loading.");
+  return { collection, owner, items: rows.map((row) => row.data as T) };
 }
 
 export async function readCollection<T>(collection: string): Promise<T[]> {
-  return isHosted ? readCollectionHosted<T>(collection) : readCollectionLocal<T>(collection);
+  return (await loadCollection<T>(collection)).items;
 }
 
-export async function writeCollection<T extends WithId>(collection: string, items: T[]): Promise<void> {
-  return isHosted ? writeCollectionHosted(collection, items) : writeCollectionLocal(collection, items);
+export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, next: T[]): Promise<T[]> {
+  const { collection, owner, items } = snapshot;
+  const changes = diffCollection(items, next);
+  if (!changes.upserts.length && !changes.removedIds.length) return items;
+
+  if (isHosted) {
+    if (!supabase || !owner || owner !== await currentUserId(supabase)) throw new Error("Your account changed — reload before saving.");
+    for (let i = 0; i < changes.upserts.length; i += 500) {
+      const { error } = await supabase.from("records").upsert(
+        changes.upserts.slice(i, i + 500).map((item) => ({ user_id: owner, collection, id: item.id, data: item })),
+        { onConflict: "user_id,collection,id" },
+      );
+      if (error) throw error;
+    }
+    for (let i = 0; i < changes.removedIds.length; i += 100) {
+      const { error } = await supabase.from("records").delete().eq("user_id", owner).eq("collection", collection)
+        .in("id", changes.removedIds.slice(i, i + 100));
+      if (error) throw error;
+    }
+    return applyCollectionChanges(items, changes);
+  }
+
+  const res = await fetch(apiUrl(collection), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!res.ok) throw new Error(`Save failed (${res.status}).`);
+  return await res.json() as T[];
 }
 
-/**
- * React hook: loads one collection and exposes a setter that persists
- * changes back to whichever backend is active. `refresh()` re-fetches —
- * useful after you expect data to have changed outside this tab (e.g.
- * Claude logged something, or you edited it on another device).
- */
+export function errorDetail(error: unknown): string {
+  return typeof error === "object" && error !== null && "message" in error ? String(error.message) : "Check your connection and try again.";
+}
+
+/** Apply each update to the last successful snapshot, outside React's state
+ * updater so re-renders and StrictMode cannot replay network writes. */
 export function useCollection<T extends WithId>(collection: string) {
-  const [items, setItems] = useState<T[]>([]);
+  const [loaded, setLoaded] = useState<Snapshot<T> | null>(null);
   const [loading, setLoading] = useState(true);
-  // Set when a save silently failed (expired session, network blip, RLS
-  // error, ...) so the UI can say so instead of looking saved and quietly
-  // not being there on the next reload.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const snapshot = useRef<Snapshot<T> | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const refreshing = useRef(false);
+  const reportLoadError = useContext(CollectionLoadErrors);
+  const errorKey = useId();
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    const next = await readCollection<T>(collection);
-    setItems(next);
-    setLoading(false);
+  useEffect(() => {
+    if (!loadError) return;
+    reportLoadError(errorKey, loadError);
+    return () => reportLoadError(errorKey, null);
+  }, [errorKey, loadError, reportLoadError]);
+
+  const refresh = useCallback(() => {
+    refreshing.current = true;
+    const task = queue.current.then(async () => {
+      setLoading(true);
+      try {
+        snapshot.current = await loadCollection<T>(collection);
+        setLoaded(snapshot.current);
+        setLoadError(null);
+        setSyncError(null);
+      } catch (err) {
+        snapshot.current = null;
+        setLoaded(null);
+        setLoadError(`Couldn't load ${collection.replaceAll("_", " ")}. ${errorDetail(err)}`);
+      } finally {
+        if (queue.current === task) {
+          refreshing.current = false;
+          setLoading(false);
+        }
+      }
+    });
+    queue.current = task;
+    return task;
   }, [collection]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
   }, [refresh]);
 
-  const setAndPersist = useCallback(
-    (next: T[] | ((prev: T[]) => T[])) => {
-      setItems((prev) => {
-        const resolved = typeof next === "function" ? (next as (prev: T[]) => T[])(prev) : next;
-        writeCollection(collection, resolved)
-          .then(() => setSyncError(null))
-          .catch((err: unknown) => setSyncError(err instanceof Error ? err.message : "Couldn't save that — check your connection and try again."));
-        return resolved;
-      });
-    },
-    [collection],
-  );
+  const setItems = useCallback((update: CollectionUpdate<T>): Promise<boolean> => {
+    if (refreshing.current || snapshot.current?.collection !== collection) {
+      setSyncError("This data hasn't loaded. Reload before saving.");
+      return Promise.resolve(false);
+    }
+    const task = queue.current.then(async () => {
+      const before = snapshot.current;
+      if (before?.collection !== collection) return false;
+      try {
+        const saved = await writeCollection(before, update(before.items));
+        if (saved !== before.items) {
+          snapshot.current = { ...before, items: saved };
+          setLoaded(snapshot.current);
+          setSyncError(null);
+        }
+        return true;
+      } catch (err) {
+        setSyncError(`Couldn't save ${collection.replaceAll("_", " ")}. ${errorDetail(err)}`);
+        return false;
+      }
+    });
+    queue.current = task;
+    return task;
+  }, [collection]);
 
-  return { items, setItems: setAndPersist, loading, refresh, syncError };
+  const ready = !loading && loaded?.collection === collection;
+  return { items: loaded?.collection === collection ? loaded.items : [], setItems, loading, ready, refresh, syncError };
 }
 
 export function makeId() {
   return crypto.randomUUID();
-}
-
-/**
- * A day's id, built from LOCAL date parts (not toISOString, which is UTC
- * and would roll over at the wrong wall-clock moment for anyone east of
- * UTC — e.g. flipping to "tomorrow" mid-evening in India).
- */
-export function todayId(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }

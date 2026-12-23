@@ -32,14 +32,16 @@ export function EntryList({
             <span className="w-24 shrink-0 text-[11px] tabular-nums text-muted-foreground">
               {formatClock(entry.startMin)}–{formatClock(entry.endMin)}
             </span>
-            <span className="w-28 shrink-0 truncate text-sm font-medium">{category.label}</span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{entry.note}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{category.label}</p>
+              {entry.note && <p className="truncate text-xs text-muted-foreground">{entry.note}</p>}
+            </div>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{formatDuration(entry.endMin - entry.startMin)}</span>
             <button
               type="button"
               aria-label="Edit entry"
               onClick={() => onEdit(entry)}
-              className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100"
+              className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
             >
               <Pencil className="size-3.5" />
             </button>
@@ -47,7 +49,7 @@ export function EntryList({
               type="button"
               aria-label="Delete entry"
               onClick={() => onDelete(entry.id)}
-              className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
+              className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-destructive"
             >
               <Trash2 className="size-3.5" />
             </button>

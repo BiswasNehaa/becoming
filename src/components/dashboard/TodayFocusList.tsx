@@ -4,34 +4,28 @@ import { Check, Pencil, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSaveForm } from "@/hooks/useSaveForm";
+import { focusStatus, type PracticeDays } from "@/lib/practiceActivity";
 import { PRACTICE_ICONS, type Practice } from "@/lib/practices";
 import { formatDuration } from "@/lib/timeMath";
-import type { TimeEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SOMETHING_NEW = "__something_new__";
 
-export function focusStatus(minutes: number, targetMinutes?: number): { label: string; tone: string } {
-  if (!targetMinutes) {
-    return minutes > 0 ? { label: "logged", tone: "text-[var(--sage)]" } : { label: "not started", tone: "text-muted-foreground" };
-  }
-  if (minutes >= targetMinutes) return { label: "complete", tone: "text-[var(--sage)]" };
-  if (minutes > 0) return { label: `${formatDuration(targetMinutes - minutes)} to go`, tone: "text-[var(--amber)]" };
-  return { label: "not started", tone: "text-muted-foreground" };
-}
-
 export function TodayFocusList({
   practices,
-  dayEntries,
+  activity,
+  date,
   onSetFocus,
   onUnsetFocus,
   onCreateFocus,
 }: {
   practices: Practice[];
-  dayEntries: TimeEntry[];
-  onSetFocus: (id: string, targetMinutes?: number) => void;
+  activity: PracticeDays;
+  date: string;
+  onSetFocus: (id: string, targetMinutes?: number) => Promise<boolean>;
   onUnsetFocus: (id: string) => void;
-  onCreateFocus: (label: string, targetMinutes?: number) => void;
+  onCreateFocus: (label: string, targetMinutes?: number) => Promise<Practice | null>;
 }) {
   const focusItems = practices.filter((p) => p.isFocus);
   const candidates = practices.filter((p) => !p.isFocus);
@@ -42,6 +36,7 @@ export function TodayFocusList({
   const [pickMinutes, setPickMinutes] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editMinutes, setEditMinutes] = useState("");
+  const { save, saving } = useSaveForm();
 
   const creatingNew = pickId === SOMETHING_NEW || candidates.length === 0;
 
@@ -52,16 +47,12 @@ export function TodayFocusList({
     setAdding(true);
   }
 
-  function submitAdd(e: React.FormEvent) {
+  async function submitAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (creatingNew) {
-      if (!newLabel.trim()) return;
-      onCreateFocus(newLabel.trim(), pickMinutes.trim() ? Number(pickMinutes) : undefined);
-    } else {
-      if (!pickId) return;
-      onSetFocus(pickId, pickMinutes.trim() ? Number(pickMinutes) : undefined);
-    }
-    setAdding(false);
+    if (creatingNew ? !newLabel.trim() : !pickId) return;
+    const minutes = pickMinutes.trim() ? Number(pickMinutes) : undefined;
+    const saved = await save(async () => creatingNew ? !!await onCreateFocus(newLabel.trim(), minutes) : onSetFocus(pickId, minutes));
+    if (saved) setAdding(false);
   }
 
   function startEdit(p: Practice) {
@@ -69,10 +60,10 @@ export function TodayFocusList({
     setEditMinutes(p.targetMinutes ? String(p.targetMinutes) : "");
   }
 
-  function submitEdit(e: React.FormEvent, id: string) {
+  async function submitEdit(e: React.FormEvent, id: string) {
     e.preventDefault();
-    onSetFocus(id, editMinutes.trim() ? Number(editMinutes) : undefined);
-    setEditingId(null);
+    const saved = await save(() => onSetFocus(id, editMinutes.trim() ? Number(editMinutes) : undefined));
+    if (saved) setEditingId(null);
   }
 
   return (
@@ -84,9 +75,9 @@ export function TodayFocusList({
       )}
 
       {focusItems.map((p) => {
-        const minutes = dayEntries.filter((e) => e.categoryId === p.id).reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
+        const minutes = activity.get(p.id)?.get(date);
         const status = focusStatus(minutes, p.targetMinutes);
-        const done = status.label === "complete" || (!p.targetMinutes && minutes > 0);
+        const { done } = status;
         const Icon = PRACTICE_ICONS[p.icon];
         const isEditing = editingId === p.id;
 
@@ -100,11 +91,12 @@ export function TodayFocusList({
                 min="0"
                 inputMode="numeric"
                 value={editMinutes}
+                disabled={saving}
                 onChange={(e) => setEditMinutes(e.target.value)}
                 placeholder="minutes"
                 className="h-8 w-24 text-xs"
               />
-              <Button type="submit" size="sm" className="h-8 text-xs">
+              <Button type="submit" size="sm" disabled={saving} className="h-8 text-xs">
                 Save
               </Button>
               <button type="button" aria-label="Cancel" onClick={() => setEditingId(null)} className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-line">
@@ -125,7 +117,7 @@ export function TodayFocusList({
             <span className="min-w-0 flex-1">
               <span className={cn("block truncate text-sm font-semibold", !done && "text-muted-foreground")}>{p.label}</span>
               <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                {minutes > 0 ? formatDuration(minutes) : "0m"}
+                {formatDuration(minutes ?? 0)}
                 {p.targetMinutes ? ` · ${p.targetMinutes}m target` : ""}
               </span>
             </span>
@@ -192,7 +184,7 @@ export function TodayFocusList({
             placeholder="minutes (optional)"
             className="h-8 w-36 text-xs"
           />
-          <Button type="submit" size="sm" className="h-8 text-xs">
+          <Button type="submit" size="sm" disabled={saving} className="h-8 text-xs">
             Set focus
           </Button>
           <button type="button" aria-label="Cancel" onClick={() => setAdding(false)} className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-line">

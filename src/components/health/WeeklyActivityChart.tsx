@@ -1,8 +1,9 @@
 import type { DayActivity } from "@/lib/healthReview";
 import { todayId } from "@/lib/store";
+import { formatDateId } from "@/lib/dates";
 
 function dayLabel(dateId: string): string {
-  return new Date(`${dateId}T00:00:00`).toLocaleDateString(undefined, { weekday: "short" }).slice(0, 1);
+  return formatDateId(dateId, { weekday: "short" }).slice(0, 1);
 }
 
 /** Calories-burned per day for the last 7 days — a plain hand-rolled bar

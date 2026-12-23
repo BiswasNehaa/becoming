@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { makeId, todayId } from "@/lib/store";
+import { useSaveForm } from "@/hooks/useSaveForm";
+import { calendarDateId } from "@/lib/dates";
+import { makeId } from "@/lib/store";
 import type { CalendarEvent } from "@/lib/calendarEvents";
 
 export function EventForm({
@@ -14,36 +16,15 @@ export function EventForm({
 }: {
   editingEvent: CalendarEvent | null;
   presetDate?: string;
-  onSave: (event: CalendarEvent) => void;
+  onSave: (event: CalendarEvent) => Promise<boolean>;
   onCancelEdit: () => void;
 }) {
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(todayId());
-  const [time, setTime] = useState("");
-  const [notes, setNotes] = useState("");
+  const [title, setTitle] = useState(editingEvent?.title ?? "");
+  const [date, setDate] = useState(() => editingEvent?.date ?? presetDate ?? calendarDateId());
+  const [time, setTime] = useState(editingEvent?.time ?? "");
+  const [notes, setNotes] = useState(editingEvent?.notes ?? "");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (presetDate && !editingEvent) setDate(presetDate);
-  }, [presetDate, editingEvent]);
-
-  useEffect(() => {
-    if (editingEvent) {
-      setTitle(editingEvent.title);
-      setDate(editingEvent.date);
-      setTime(editingEvent.time ?? "");
-      setNotes(editingEvent.notes ?? "");
-      setError("");
-    }
-  }, [editingEvent]);
-
-  function reset() {
-    setTitle("");
-    setDate(todayId());
-    setTime("");
-    setNotes("");
-    setError("");
-  }
+  const { save, saving } = useSaveForm();
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -55,19 +36,19 @@ export function EventForm({
       setError("Pick a date.");
       return;
     }
-    onSave({
+    setError("");
+    void save(() => onSave({
       id: editingEvent?.id ?? makeId(),
       title: title.trim(),
       date,
       time: time.trim() || undefined,
       notes: notes.trim() || undefined,
-    });
-    if (!editingEvent) reset();
+    }));
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex min-w-40 flex-1 flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Event</label>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Team meeting" />
@@ -90,7 +71,7 @@ export function EventForm({
             <X className="size-4" />
           </Button>
         )}
-      </div>
+      </fieldset>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );

@@ -5,11 +5,12 @@ import { Card } from "@/components/ui/card";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import { computeGroupStreak } from "@/lib/streaks";
 import { todayId, useCollection } from "@/lib/store";
-import { formatDuration } from "@/lib/timeMath";
+import { entriesByTrackingDay, formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 export function LearningSnapshot() {
-  const { items: timeEntries } = useCollection<TimeEntry>("time_entries");
+  const { items: storedEntries } = useCollection<TimeEntry>("time_entries");
+  const timeEntries = entriesByTrackingDay(storedEntries);
   const { items: practices } = useCollection<Practice>("practices");
   const learningIds = practiceIdsMatching(practices, "learning", LEARNING_LABELS);
 

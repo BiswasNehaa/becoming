@@ -1,15 +1,10 @@
-import { todayId } from "@/lib/store";
+import { shiftDate, todayId } from "@/lib/dates";
+import { buildPracticeDays, type PracticeDays } from "@/lib/practiceActivity";
 import type { TimeEntry } from "@/lib/types";
 
 /** Last `count` date ids, oldest first, ending today. */
-export function lastDateIds(count: number, from = new Date()): string[] {
-  const ids: string[] = [];
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(from);
-    d.setDate(from.getDate() - i);
-    ids.push(todayId(d));
-  }
-  return ids;
+export function lastDateIds(count: number, ending = todayId()): string[] {
+  return Array.from({ length: count }, (_, i) => shiftDate(ending, i - count + 1));
 }
 
 export type CategoryStreak = {
@@ -23,30 +18,25 @@ export type CategoryStreak = {
   last7Minutes: number;
 };
 
-export function computeCategoryStreak(categoryId: string, entries: TimeEntry[], lookbackDays = 30): CategoryStreak {
-  const days = lastDateIds(lookbackDays);
+export function computeCategoryStreak(categoryId: string, activity: PracticeDays, lookbackDays = 30, ending = todayId()): CategoryStreak {
+  const days = lastDateIds(lookbackDays, ending);
   const today = days[days.length - 1];
 
-  const minutesByDate = new Map<string, number>();
-  for (const entry of entries) {
-    if (entry.categoryId !== categoryId) continue;
-    const duration = Math.max(0, entry.endMin - entry.startMin);
-    minutesByDate.set(entry.date, (minutesByDate.get(entry.date) ?? 0) + duration);
-  }
+  const minutesByDate = activity.get(categoryId);
 
   let idx = days.length - 1;
-  if (days[idx] === today && !minutesByDate.has(today)) {
+  if (days[idx] === today && !minutesByDate?.has(today)) {
     idx--; // today not logged yet — don't count it as a break
   }
   let current = 0;
   for (; idx >= 0; idx--) {
-    if (minutesByDate.has(days[idx])) current++;
+    if (minutesByDate?.has(days[idx])) current++;
     else break;
   }
 
   const last7 = days.slice(-7);
-  const last7Count = last7.filter((d) => minutesByDate.has(d)).length;
-  const last7Minutes = last7.reduce((sum, d) => sum + (minutesByDate.get(d) ?? 0), 0);
+  const last7Count = last7.filter((d) => minutesByDate?.has(d)).length;
+  const last7Minutes = last7.reduce((sum, d) => sum + (minutesByDate?.get(d) ?? 0), 0);
 
   return { categoryId, current, last7Count, last7Minutes };
 }
@@ -55,29 +45,20 @@ export function computeCategoryStreak(categoryId: string, entries: TimeEntry[], 
  * the single-category logic above can be reused unchanged. */
 export function computeGroupStreak(ids: string[], entries: TimeEntry[]): CategoryStreak {
   const set = new Set(ids);
-  return computeCategoryStreak("group", entries.map((e) => (set.has(e.categoryId) ? { ...e, categoryId: "group" } : e)));
-}
-
-export function loggedDatesForCategory(categoryId: string, entries: TimeEntry[]): Set<string> {
-  const dates = new Set<string>();
-  for (const entry of entries) {
-    if (entry.categoryId === categoryId) dates.add(entry.date);
-  }
-  return dates;
+  const grouped = entries.filter((entry) => set.has(entry.categoryId)).map((entry) => ({ ...entry, categoryId: "group" }));
+  return computeCategoryStreak("group", buildPracticeDays(grouped));
 }
 
 /** Consecutive-day counts of "at least one of these practices happened" —
  * an overall-consistency streak rather than any single practice's. `best`
  * is the longest such run within the lookback window, not just the
  * current one. */
-export function computeOverallDayStreak(practiceIds: string[], entries: TimeEntry[], lookbackDays = 90): { current: number; best: number } {
-  const days = lastDateIds(lookbackDays);
+export function computeOverallDayStreak(practiceIds: string[], activity: PracticeDays, lookbackDays = 90, ending = todayId()): { current: number; best: number } {
+  const days = lastDateIds(lookbackDays, ending);
   const today = days[days.length - 1];
-  const practiceSet = new Set(practiceIds);
-
   const activeDates = new Set<string>();
-  for (const entry of entries) {
-    if (practiceSet.has(entry.categoryId)) activeDates.add(entry.date);
+  for (const id of practiceIds) {
+    for (const date of activity.get(id)?.keys() ?? []) activeDates.add(date);
   }
 
   let idx = days.length - 1;

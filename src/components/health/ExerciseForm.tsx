@@ -1,13 +1,19 @@
-import { useEffect, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { makeId } from "@/lib/store";
-import { COMMON_ACTIVITIES, type ExerciseEntry } from "@/lib/health";
+import { COMMON_ACTIVITIES, formatRunPace, isRunActivity, type ExerciseEntry, type RunDetails } from "@/lib/health";
 
 const numberField = (v: string) => (v.trim() === "" ? 0 : Number(v));
-const ACTIVITY_DATALIST_ID = "exercise-activity-suggestions";
+const RUN_FIELDS = [
+  { key: "distanceKm", label: "Distance (km)", min: 0, step: "any" },
+  { key: "effort", label: "Effort (1–10)", min: 1, max: 10, step: 1 },
+  { key: "runIntervalMin", label: "Run min / interval", min: 0, step: "any" },
+  { key: "walkIntervalMin", label: "Walk min / interval", min: 0, step: "any" },
+  { key: "repeats", label: "Repeats", min: 1, step: 1 },
+] as const;
 
 export function ExerciseForm({
   date,
@@ -17,77 +23,115 @@ export function ExerciseForm({
 }: {
   date: string;
   editingEntry: ExerciseEntry | null;
-  onSave: (entry: ExerciseEntry) => void;
+  onSave: (entry: ExerciseEntry) => Promise<boolean>;
   onCancelEdit: () => void;
 }) {
-  const [activity, setActivity] = useState("");
-  const [durationMin, setDurationMin] = useState("");
-  const [caloriesBurned, setCaloriesBurned] = useState("");
-  const [notes, setNotes] = useState("");
+  const fieldId = useId();
+  const draftId = useRef<string | null>(null);
+  const [activity, setActivity] = useState(editingEntry?.activity ?? "");
+  const [durationMin, setDurationMin] = useState(String(editingEntry?.durationMin ?? ""));
+  const [caloriesBurned, setCaloriesBurned] = useState(String(editingEntry?.caloriesBurned ?? ""));
+  const [notes, setNotes] = useState(editingEntry?.notes ?? "");
+  const [runFields, setRunFields] = useState<Partial<Record<keyof RunDetails, string>>>(() =>
+    Object.fromEntries(RUN_FIELDS.map(({ key }) => [key, String(editingEntry?.run?.[key] ?? "")])),
+  );
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (editingEntry) {
-      setActivity(editingEntry.activity);
-      setDurationMin(String(editingEntry.durationMin));
-      setCaloriesBurned(String(editingEntry.caloriesBurned));
-      setNotes(editingEntry.notes ?? "");
-      setError("");
-    }
-  }, [editingEntry]);
+  const isRun = isRunActivity(activity);
+  const pace = isRun ? formatRunPace(numberField(durationMin), Number(runFields.distanceKm)) : null;
 
   function reset() {
+    draftId.current = null;
     setActivity("");
     setDurationMin("");
     setCaloriesBurned("");
     setNotes("");
+    setRunFields({});
     setError("");
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!activity.trim()) {
       setError("Say what the activity was.");
       return;
     }
-    onSave({
-      id: editingEntry?.id ?? makeId(),
-      date,
+    const run: RunDetails = {};
+    if (isRun) {
+      for (const { key } of RUN_FIELDS) {
+        const value = runFields[key];
+        if (value) run[key] = Number(value);
+      }
+    }
+
+    setError("");
+    setSaving(true);
+    const saved = await onSave({
+      ...editingEntry,
+      id: editingEntry?.id ?? (draftId.current ??= makeId()),
+      date: editingEntry?.date ?? date,
       activity: activity.trim(),
       durationMin: numberField(durationMin),
       caloriesBurned: numberField(caloriesBurned),
       notes: notes.trim() || undefined,
+      run: Object.keys(run).length ? run : undefined,
     });
-    if (!editingEntry) reset();
+    if (saved && !editingEntry) reset();
+    setSaving(false);
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
-      <datalist id={ACTIVITY_DATALIST_ID}>
+      <datalist id={`${fieldId}-activities`}>
         {COMMON_ACTIVITIES.map((a) => (
           <option key={a} value={a} />
         ))}
       </datalist>
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex min-w-36 flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Activity</label>
-          <Input list={ACTIVITY_DATALIST_ID} value={activity} onChange={(e) => setActivity(e.target.value)} placeholder="Run, gym, yoga…" />
+          <label htmlFor={`${fieldId}-activity`} className="text-[11px] uppercase tracking-wide text-muted-foreground">Activity</label>
+          <Input id={`${fieldId}-activity`} list={`${fieldId}-activities`} value={activity} onChange={(e) => setActivity(e.target.value)} placeholder="Run, gym, yoga…" />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Minutes</label>
-          <Input type="number" min="0" step="any" inputMode="decimal" value={durationMin} onChange={(e) => setDurationMin(e.target.value)} className="w-20" />
+          <label htmlFor={`${fieldId}-duration`} className="text-[11px] uppercase tracking-wide text-muted-foreground">Total minutes</label>
+          <Input id={`${fieldId}-duration`} type="number" min="0" step="any" inputMode="decimal" value={durationMin} onChange={(e) => setDurationMin(e.target.value)} className="w-24" />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">kcal burned</label>
-          <Input type="number" min="0" step="any" inputMode="decimal" value={caloriesBurned} onChange={(e) => setCaloriesBurned(e.target.value)} className="w-24" />
+          <label htmlFor={`${fieldId}-calories`} className="text-[11px] uppercase tracking-wide text-muted-foreground">kcal burned</label>
+          <Input id={`${fieldId}-calories`} type="number" min="0" step="any" inputMode="decimal" value={caloriesBurned} onChange={(e) => setCaloriesBurned(e.target.value)} className="w-24" />
         </div>
         <div className="flex min-w-40 flex-1 flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Notes (optional)</label>
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="how it felt, distance, sets…" />
+          <label htmlFor={`${fieldId}-notes`} className="text-[11px] uppercase tracking-wide text-muted-foreground">Notes (optional)</label>
+          <Input id={`${fieldId}-notes`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="how it felt, sets…" />
         </div>
-        <Button type="submit">{editingEntry ? "Save changes" : "Add exercise"}</Button>
+      </fieldset>
+      {isRun && (
+        <fieldset disabled={saving} className="grid min-w-0 grid-cols-2 gap-3 rounded-xl bg-accent/25 px-3 pb-3 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-medium">Run details <span className="text-xs font-normal text-muted-foreground">(optional)</span></legend>
+          {RUN_FIELDS.map(({ key, label, min, step, ...bounds }) => (
+            <div key={key} className="flex flex-col gap-1">
+              <label htmlFor={`${fieldId}-${key}`} className="text-[11px] text-muted-foreground">{label}</label>
+              <Input
+                id={`${fieldId}-${key}`}
+                type="number"
+                min={min}
+                {...bounds}
+                step={step}
+                inputMode={step === "any" ? "decimal" : "numeric"}
+                value={runFields[key] ?? ""}
+                onChange={(e) => setRunFields((previous) => ({ ...previous, [key]: e.target.value }))}
+              />
+            </div>
+          ))}
+          {pace && <p className="self-end pb-2 text-xs text-muted-foreground" aria-live="polite">Pace: {pace}</p>}
+        </fieldset>
+      )}
+      <div className="flex items-center gap-2">
+        <Button type="submit" disabled={saving}>{saving ? "Saving…" : editingEntry ? "Save changes" : "Add exercise"}</Button>
         {editingEntry && (
-          <Button type="button" variant="ghost" size="icon" aria-label="Cancel edit" onClick={onCancelEdit}>
+          <Button type="button" variant="ghost" size="icon" aria-label="Cancel edit" disabled={saving} onClick={onCancelEdit}>
             <X className="size-4" />
           </Button>
         )}

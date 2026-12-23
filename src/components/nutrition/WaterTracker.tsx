@@ -3,6 +3,7 @@ import { Droplet, Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { makeId } from "@/lib/store";
 import { totalWaterMl, type WaterEntry } from "@/lib/nutrition";
 
@@ -21,16 +22,16 @@ export function WaterTracker({
   date: string;
   entries: WaterEntry[];
   targetMl: number;
-  onAdd: (entry: WaterEntry) => void;
+  onAdd: (entry: WaterEntry) => Promise<boolean>;
   onRemove: (id: string) => void;
 }) {
   const [customMl, setCustomMl] = useState("");
+  const { save, saving } = useSaveForm();
   const total = totalWaterMl(entries);
   const pct = targetMl > 0 ? Math.min(100, Math.round((total / targetMl) * 100)) : 0;
 
   function add(ml: number) {
-    if (ml <= 0) return;
-    onAdd({ id: makeId(), date, ml });
+    return ml > 0 && Number.isFinite(ml) ? save(() => onAdd({ id: makeId(), date, ml })) : Promise.resolve(false);
   }
 
   return (
@@ -49,12 +50,13 @@ export function WaterTracker({
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {QUICK_ADDS.map((q) => (
-          <Button key={q.label} type="button" variant="outline" size="sm" className="h-7 rounded-full text-xs" onClick={() => add(q.ml)}>
+          <Button key={q.label} type="button" variant="outline" size="sm" disabled={saving} className="h-7 rounded-full text-xs" onClick={() => add(q.ml)}>
             <Plus className="size-3.5" /> {q.label} ({q.ml}ml)
           </Button>
         ))}
         <Input
           type="number"
+          disabled={saving}
           min="0"
           step="any"
           inputMode="decimal"
@@ -68,9 +70,9 @@ export function WaterTracker({
           variant="outline"
           size="sm"
           className="h-7 rounded-full text-xs"
-          onClick={() => {
-            add(Number(customMl) || 0);
-            setCustomMl("");
+          disabled={saving}
+          onClick={async () => {
+            if (await add(Number(customMl))) setCustomMl("");
           }}
         >
           Add

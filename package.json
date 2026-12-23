@@ -9,6 +9,8 @@
     "dev:api": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "tsx --tsconfig tsconfig.app.json --test tests/*.test.ts",
+    "test:browser": "tsx --tsconfig tsconfig.app.json --test tests/browser/*.test.ts",
     "preview": "vite preview",
     "becoming:login": "node scripts/login.mjs",
     "becoming": "node scripts/becoming.mjs"
@@ -46,6 +48,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "concurrently": "^10.0.5",
     "oxlint": "^1.81.0",
+    "playwright-core": "^1.66.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.13",
     "typescript": "~6.0.2",

@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { isNutritionCloseToGoal, nutritionAutoEntryId } from "@/lib/nutritionLinkedStreaks";
 import type { FoodEntry, NutritionTargets } from "@/lib/nutrition";
 import type { Practice } from "@/lib/practices";
-import { todayId } from "@/lib/store";
+import { DAY_START_MIN } from "@/lib/dates";
 import type { TimeEntry } from "@/lib/types";
 
 /**
@@ -14,6 +14,8 @@ import type { TimeEntry } from "@/lib/types";
  * retroactively change past days just because you reopen the app.
  */
 export function useNutritionLinkedStreaks(
+  ready: boolean,
+  today: string,
   practices: Practice[],
   food: FoodEntry[],
   targets: NutritionTargets,
@@ -21,11 +23,10 @@ export function useNutritionLinkedStreaks(
 ) {
   const linked = practices.filter((p) => p.nutritionLinked);
   const linkedIds = linked.map((p) => p.id).join(",");
-  const today = todayId();
   const closeToGoal = isNutritionCloseToGoal(food, today, targets);
 
   useEffect(() => {
-    if (linked.length === 0) return;
+    if (!ready || linked.length === 0) return;
 
     setEntries((prev) => {
       let changed = false;
@@ -34,7 +35,7 @@ export function useNutritionLinkedStreaks(
         const autoId = nutritionAutoEntryId(practice.id, today);
         const hasAuto = next.some((e) => e.id === autoId);
         if (closeToGoal && !hasAuto) {
-          next = [...next, { id: autoId, date: today, startMin: 0, endMin: 1, categoryId: practice.id, note: "Auto-completed from Nutrition" }];
+          next = [...next, { id: autoId, date: today, startMin: DAY_START_MIN, endMin: DAY_START_MIN + 1, categoryId: practice.id, note: "Auto-completed from Nutrition" }];
           changed = true;
         } else if (!closeToGoal && hasAuto) {
           next = next.filter((e) => e.id !== autoId);
@@ -47,5 +48,5 @@ export function useNutritionLinkedStreaks(
     // re-running every render — only when which streaks are linked, or
     // whether today's nutrition crosses the goal line, actually changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkedIds, today, closeToGoal, setEntries]);
+  }, [ready, linkedIds, today, closeToGoal, setEntries]);
 }

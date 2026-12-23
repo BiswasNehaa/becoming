@@ -1,20 +1,21 @@
 import { Pencil, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { todayId } from "@/lib/store";
+import { useTodayId } from "@/hooks/useTodayId";
+import { formatDateId } from "@/lib/dates";
 import type { CalendarEvent } from "@/lib/calendarEvents";
 import { cn } from "@/lib/utils";
 
 function formatDate(dateId: string): string {
-  return new Date(`${dateId}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return formatDateId(dateId, { weekday: "short", month: "short", day: "numeric" });
 }
 
 export function EventList({ events, onEdit, onDelete }: { events: CalendarEvent[]; onEdit: (event: CalendarEvent) => void; onDelete: (id: string) => void }) {
+  const today = useTodayId(true);
   if (events.length === 0) {
     return <p className="text-sm text-muted-foreground">Nothing on the calendar yet — add what&rsquo;s coming up above.</p>;
   }
 
-  const today = todayId();
   const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
 
   return (

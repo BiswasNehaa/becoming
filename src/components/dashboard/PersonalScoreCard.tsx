@@ -3,9 +3,9 @@ import { Activity } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { DailyReflection } from "@/lib/reflections";
 import type { FoodEntry } from "@/lib/nutrition";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import { useCollection } from "@/lib/store";
-import type { TimeEntry } from "@/lib/types";
 import { nutritionWeeklyPct, personalGrowthScore, practiceWeeklyBars, reflectionWeeklyPct } from "@/lib/weeklyReport";
 
 const DIMENSIONS = [
@@ -14,11 +14,11 @@ const DIMENSIONS = [
   { key: "nutritionPct", label: "Nutrition logging", color: "var(--amber)" },
 ] as const;
 
-export function PersonalScoreCard({ practices, entries }: { practices: Practice[]; entries: TimeEntry[] }) {
+export function PersonalScoreCard({ practices, activity }: { practices: Practice[]; activity: PracticeDays }) {
   const { items: reflections } = useCollection<DailyReflection>("reflections");
   const { items: food } = useCollection<FoodEntry>("food_entries");
 
-  const bars = practiceWeeklyBars(practices, entries);
+  const bars = practiceWeeklyBars(practices, activity);
   const score = personalGrowthScore(bars, reflectionWeeklyPct(reflections), nutritionWeeklyPct(food));
 
   return (
