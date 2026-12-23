@@ -83,3 +83,24 @@ test("equal times and more than 16 hours are rejected", () => {
   assert.match(sleepBlocks("too-long", wakeDay, 600, 599, "").error ?? "", /16 hours/);
   assert(sleepBlocks("exact-limit", wakeDay, 1080, 600, "").blocks);
 });
+
+test("overlapping and nested nights count elapsed minutes once without merging their records", () => {
+  const entries = [
+    ...blocks("first", wakeDay, 360, 420),
+    ...blocks("second", wakeDay, 390, 480),
+    ...blocks("nested", wakeDay, 400, 410),
+    ...blocks("other-day", "2026-12-23", 360, 420),
+    ...blocks("nap", wakeDay, 780, 840),
+  ];
+  const sessions = sleepSessions(entries);
+  assert.equal(sessions.length, 5);
+  assert.deepEqual(sleepSummary(sessions, wakeDay), { nightMinutes: 120, averageMinutes: 90 });
+});
+
+test("overlapping midnight splits are deduplicated by their actual calendar date", () => {
+  const sessions = sleepSessions([
+    ...blocks("first", wakeDay, 1380, 360),
+    ...blocks("second", wakeDay, 1410, 390),
+  ]);
+  assert.deepEqual(sleepSummary(sessions, wakeDay), { nightMinutes: 450, averageMinutes: 450 });
+});

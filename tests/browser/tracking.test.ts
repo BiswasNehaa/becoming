@@ -594,14 +594,14 @@ test("sleep requires overlap confirmation, excludes naps, and saves the target a
   await sleep.getByText(/This overlaps sleep/).waitFor();
   assert.equal(rows.get("time_entries")?.length, 1);
   await sleep.getByRole("button", { name: "Save overlapping sleep", exact: true }).click();
-  await sleep.getByText("Last night: 2.5 h / 7.5 h target", { exact: true }).waitFor();
+  await sleep.getByText("Last night: 2 h / 7.5 h target", { exact: true }).waitFor();
   assert.equal(rows.get("time_entries")?.length, 2);
   await bedtime.fill("14:00");
   await wake.fill("14:30");
   await save.click();
   await sleep.getByText("Nap · 30m", { exact: true }).waitFor();
-  await sleep.getByText("7-day average: 2.5 h", { exact: true }).waitFor();
+  await sleep.getByText("7-day average: 2 h", { exact: true }).waitFor();
   await page.goto(`${base}/analysis`);
   await page.getByRole("tab", { name: "Day", exact: true }).click();
-  await page.getByText("0 kcal burned · 2h 30m sleep", { exact: true }).waitFor();
+  await page.getByText("0 kcal burned · 2h sleep", { exact: true }).waitFor();
 });

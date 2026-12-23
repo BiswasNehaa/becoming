@@ -72,11 +72,34 @@ export function replaceSleepSession(entries: TimeEntry[], id: string, blocks: Ti
   return applyCollectionChanges(entries, { upserts: blocks, removedIds });
 }
 
-export function sleepSummary(sessions: SleepSession[], wakeDay: string) {
-  const nights = new Map<string, number>();
+/** Count elapsed night minutes once, while preserving every stored entry. */
+export function nightMinutesByDay(sessions: SleepSession[]): Map<string, number> {
+  const days = new Map<string, Map<string, TimeEntry[]>>();
   for (const session of sessions) {
-    if (!session.nap) nights.set(session.wakeDay, (nights.get(session.wakeDay) ?? 0) + session.minutes);
+    if (session.nap) continue;
+    const dates = days.get(session.wakeDay) ?? new Map<string, TimeEntry[]>();
+    days.set(session.wakeDay, dates);
+    for (const block of session.blocks) {
+      const entries = dates.get(block.date) ?? [];
+      entries.push(block);
+      dates.set(block.date, entries);
+    }
   }
+  return new Map(Array.from(days, ([day, dates]) => {
+    let minutes = 0;
+    for (const entries of dates.values()) {
+      let end = 0;
+      for (const block of [...entries].sort((a, b) => a.startMin - b.startMin)) {
+        minutes += Math.max(0, block.endMin - Math.max(end, block.startMin));
+        end = Math.max(end, block.endMin);
+      }
+    }
+    return [day, minutes];
+  }));
+}
+
+export function sleepSummary(sessions: SleepSession[], wakeDay: string) {
+  const nights = nightMinutesByDay(sessions);
   const logged = lastDateIds(7, wakeDay).flatMap((date) => nights.has(date) ? [nights.get(date)!] : []);
   return {
     nightMinutes: nights.get(wakeDay) ?? null,

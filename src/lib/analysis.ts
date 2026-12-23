@@ -4,7 +4,7 @@ import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
 import type { PracticeDays } from "@/lib/practiceActivity";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import type { DailyReflection } from "@/lib/reflections";
-import type { SleepSession } from "@/lib/sleep";
+import { nightMinutesByDay, type SleepSession } from "@/lib/sleep";
 import { lastDateIds } from "@/lib/streaks";
 import { formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
@@ -66,7 +66,7 @@ export function computeDomainStats(days: string[], data: AnalysisData): DomainSt
   const sleepInRange = data.sleep.filter((session) => !session.nap && daySet.has(session.wakeDay));
   const healthDates = new Set([...exerciseInRange.map((e) => e.date), ...stepsInRange.map((s) => s.date), ...sleepInRange.map((session) => session.wakeDay)]);
   const caloriesBurned = exerciseInRange.reduce((sum, e) => sum + e.caloriesBurned, 0);
-  const sleepMinutes = sleepInRange.reduce((sum, session) => sum + session.minutes, 0);
+  const sleepMinutes = Array.from(nightMinutesByDay(sleepInRange).values()).reduce((sum, minutes) => sum + minutes, 0);
   const healthDetail = `${Math.round(caloriesBurned).toLocaleString()} kcal burned${sleepMinutes ? ` · ${formatDuration(sleepMinutes)} sleep` : ""}`;
 
   const reflectionDates = new Set(days.filter((d) => hasReflectionContent(data.reflections.find((r) => r.date === d))));
