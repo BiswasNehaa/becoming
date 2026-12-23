@@ -523,7 +523,7 @@ for (const theme of ["light", "dark"]) {
     if (theme === "light") {
       failedWrites.add("time_entries");
       await sleep.getByRole("button", { name: "Save sleep", exact: true }).click();
-      await sleep.getByText(/Couldn't save time entries/).waitFor();
+      await sleep.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true }).waitFor();
       assert.equal(await sleep.getByLabel("Bedtime", { exact: true }).inputValue(), "23:30");
       assert.equal(await sleep.getByLabel("Sleep note (optional)", { exact: true }).inputValue(), "Quiet night");
       assert.deepEqual(rows.get("time_entries"), [other]);
@@ -604,4 +604,40 @@ test("sleep requires overlap confirmation, excludes naps, and saves the target a
   await page.goto(`${base}/analysis`);
   await page.getByRole("tab", { name: "Day", exact: true }).click();
   await page.getByText("0 kcal burned · 2h sleep", { exact: true }).waitFor();
+});
+
+test("a partial sleep edit reloads the saved fragments and Save again repairs the night", async () => {
+  const sleep = { groupId: "night", wakeDay: "2026-12-24" };
+  const other = { id: "work", date: "2026-12-24", startMin: 720, endMin: 780, categoryId: "work" };
+  const { page, rows } = await openApp({
+    time_entries: [
+      other,
+      { id: "night", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep", sleep },
+      { id: "night:after-midnight", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep", sleep },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/health`);
+  const card = page.locator("#sleep");
+  await card.getByRole("button", { name: "Edit sleep", exact: true }).click();
+  await card.getByLabel("Bedtime", { exact: true }).fill("03:00");
+  await card.getByLabel("Wake-up time", { exact: true }).fill("10:00");
+  await page.route("**/api/collections/time_entries", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const changes = route.request().postDataJSON() as ConditionalCollectionChanges<Row>;
+    // Emulate the hosted DELETE succeeding and the replacement POST failing.
+    rows.set("time_entries", applyCollectionChanges(rows.get("time_entries") ?? [], { upserts: [], removedIds: changes.removedIds }));
+    await route.fulfill({ status: 503, json: { error: "Replacement unavailable" } });
+    await page.unroute("**/api/collections/time_entries");
+  });
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true }).waitFor();
+  await card.getByText("Last night: 0.5 h / 7 h target", { exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "03:00");
+  assert.equal(await card.getByLabel("Wake-up time", { exact: true }).inputValue(), "10:00");
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("Last night: 7 h / 7 h target", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries")?.find(({ id }) => id === "work"), other);
+  assert.equal(rows.get("time_entries")?.length, 2);
+  assert.equal(rows.get("time_entries")?.find(({ id }) => id === "night")?.endMin, 600);
 });

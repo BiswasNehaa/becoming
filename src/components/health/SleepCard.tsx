@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useSaveForm } from "@/hooks/useSaveForm";
-import { applyCollectionChanges, diffCollection } from "@/lib/collectionChanges";
+import { diffCollection } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
 import { replaceSleepSession, sleepBlocks, sleepOverlaps, sleepSessions, sleepSummary, type SleepSession } from "@/lib/sleep";
 import { makeId, useCollection } from "@/lib/store";
@@ -98,10 +98,10 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
       }
       const current = latest.filter((entry) => entry.categoryId === "sleep" && (entry.sleep?.groupId ?? entry.id) === sessionId);
       const original = editing?.blocks ?? [];
-      // A hosted retry can see the previous upserts if removing an obsolete
-      // split block failed. Accept that intermediate state as well.
+      // A hosted retry can see the old group minus obsolete fragments if
+      // the replacement request failed after deletion.
       const lastAttempt = attempted.current;
-      const pending = lastAttempt && applyCollectionChanges(original, { upserts: lastAttempt, removedIds: [] });
+      const pending = lastAttempt && original.filter((entry) => lastAttempt.some((block) => block.id === entry.id));
       if (!sameBlocks(original, current) && !(lastAttempt && sameBlocks(lastAttempt, current)) && !(pending && sameBlocks(pending, current))) {
         setError("This sleep entry changed elsewhere. Cancel the edit and reopen the updated entry.");
         return false;
@@ -112,8 +112,15 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
         return false;
       }
       attempted.current = blocks;
-      const saved = await setItems((previous) => replaceSleepSession(previous, sessionId, blocks));
+      const next = replaceSleepSession(latest, sessionId, blocks);
+      const changes = diffCollection(latest, next);
+      const conditional = changes.upserts.length === 1 && !changes.removedIds.length;
+      const saved = await setItems(() => next, conditional ? { ifUnchanged: changes.upserts[0].id } : { removeFirst: true });
       if (saved) reset();
+      else {
+        await refresh();
+        setError("This night didn't finish saving. Save it again to fix it.");
+      }
       return saved;
     });
   }
