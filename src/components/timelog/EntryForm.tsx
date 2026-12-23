@@ -59,7 +59,7 @@ export function EntryForm({
   const clockEnd = timeStringToMinutes(end);
   const existingFullDay = editingEntry?.endMin === MINUTES_IN_DAY && startMin === 0 && clockEnd === 0;
   const endMin = existingFullDay || clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd;
-  const calendarDate = calendarDateForBlock(date, startMin, endMin, editingEntry?.date);
+  const calendarDate = calendarDateForBlock(date, startMin, endMin, editingEntry ?? undefined);
 
   const fixedIds = new Set(CATEGORIES.map((c) => c.id));
   const lifeCategories = categories.filter((c) => fixedIds.has(c.id));

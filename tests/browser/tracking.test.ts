@@ -74,7 +74,7 @@ function patchResponse(page: Page, collection: string) {
   return page.waitForResponse((response) => response.url() === `${base}/api/collections/${collection}` && response.request().method() === "PATCH");
 }
 
-test("crossing 4 AM stays on the selected date and editing cannot move it", async () => {
+test("crossing 4 AM stays on the selected date and an edit can move it past midnight", async () => {
   const { page, rows } = await openApp();
   await page.goto(base);
   await setTimes(page, "03:00", "10:00");
@@ -83,17 +83,21 @@ test("crossing 4 AM stays on the selected date and editing cannot move it", asyn
   assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
 
   await page.getByRole("button", { name: "Edit entry", exact: true }).click();
-  await setTimes(page, "02:00", "03:00");
+  await setTimes(page, "03:00", "11:00");
   const edit = patchResponse(page, "time_entries");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   assert((await edit).ok());
   assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
 
   await page.getByRole("button", { name: "Add entry", exact: true }).waitFor();
-  await setTimes(page, "01:00", "04:00");
+  await setTimes(page, "23:00", "23:30");
   await page.getByRole("button", { name: "Add entry", exact: true }).click();
-  await page.getByText("1am–4am", { exact: true }).waitFor();
-  assert.equal(rows.get("time_entries")?.find((row) => row.startMin === 60)?.date, "2026-12-24");
+  const late = page.locator("li").filter({ hasText: "11pm–11:30pm" });
+  await late.getByRole("button", { name: "Edit entry", exact: true }).click();
+  await setTimes(page, "00:30", "01:00");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText("12:30am–1am", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.find((row) => row.startMin === 30)?.date, "2026-12-24");
 });
 
 test("a failed calendar save keeps the dialog and its draft open", async () => {

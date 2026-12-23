@@ -39,9 +39,18 @@ test("new early blocks move to the next date only if they end by 4 AM", () => {
   assert.equal(calendarDateForBlock("2026-12-23", 240, 300), "2026-12-23");
 });
 
-test("editing a block keeps its calendar date from either side of 4 AM", () => {
-  assert.equal(calendarDateForBlock("2026-12-23", 180, 600, "2026-12-24"), "2026-12-24");
-  assert.equal(calendarDateForBlock("2026-12-24", 180, 240, "2026-12-24"), "2026-12-24");
+test("editing a block preserves the stored date when only its end time changes", () => {
+  const original = { date: "2026-12-24", startMin: 180 };
+  assert.equal(calendarDateForBlock("2026-12-23", 180, 600, original), "2026-12-24");
+  assert.equal(calendarDateForBlock("2026-12-24", 180, 240, original), "2026-12-24");
+});
+
+test("moving an 11 PM block to 12:30 AM uses the next calendar date", () => {
+  const original = { date: "2026-12-24", startMin: 23 * 60 };
+  const date = calendarDateForBlock("2026-12-24", 30, 60, original);
+  assert.equal(date, "2026-12-25");
+  const [display] = entriesByTrackingDay([{ id: "block", date, startMin: 30, endMin: 60, categoryId: "sleep" }]);
+  assert.equal(display.date, "2026-12-24");
 });
 
 test("midnight splits storage while both parts stay in the same tracking day", () => {
