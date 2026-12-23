@@ -9,7 +9,10 @@ export function ReflectionSnapshot() {
   const { items } = useCollection<DailyReflection>("reflections");
   const today = items.find((r) => r.date === todayId());
   const mood = today?.mood ? MOODS.find((m) => m.id === today.mood) : null;
-  const productivity = today?.productivity ?? null;
+  const ratings = [
+    today?.productivity ? `productivity ${today.productivity}/5` : null,
+    today?.energy ? `energy ${today.energy}/5` : null,
+  ].filter(Boolean);
   const checkedCount = today ? Object.values(today.checks).filter(Boolean).length : 0;
 
   return (
@@ -23,7 +26,7 @@ export function ReflectionSnapshot() {
             <p className="mt-2 font-display text-xl font-bold">
               {mood.emoji} {mood.label}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">{checkedCount}/7 checked in today{productivity ? " · productivity " + productivity + "/5" : ""}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{[`${checkedCount}/7 checked in today`, ...ratings].join(" · ")}</p>
           </>
         ) : (
           <p className="mt-2 text-sm text-muted-foreground">How did today feel?</p>

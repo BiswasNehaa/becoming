@@ -115,6 +115,32 @@ test("crossing 4 AM stays on the selected date and an edit can move it past midn
   assert.equal(rows.get("time_entries")?.find((row) => row.startMin === 30)?.date, "2026-12-24");
 });
 
+test("energy is optional, saves, clears and shows on the dashboard at 360px", async () => {
+  const legacy = { id: "2026-12-23", date: "2026-12-23", mood: "good", checks: {}, learned: "", improveTomorrow: "" };
+  const { page, rows } = await openApp({ reflections: [legacy] });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/reflections`);
+  const energy = page.getByRole("group", { name: "How was your energy? (optional)" });
+  await energy.getByRole("button", { name: /Good/ }).waitFor();
+  await page.getByRole("button", { name: /Excellent/ }).click();
+  await energy.getByRole("button", { name: /Charged/ }).click();
+  await energy.getByRole("button", { name: /Charged/, pressed: true }).waitFor();
+  const today = () => rows.get("reflections")?.find(({ id }) => id === "2026-12-24");
+  for (let i = 0; i < 20 && today()?.energy !== 5; i++) await page.waitForTimeout(50);
+  assert.equal(today()?.energy, 5);
+  const fits = await energy.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth);
+  assert.equal(fits, true);
+
+  await page.goto(base);
+  await page.getByText("0/7 checked in today · energy 5/5", { exact: true }).waitFor();
+
+  await page.goto(`${base}/reflections`);
+  await energy.getByRole("button", { name: /Charged/, pressed: true }).click();
+  for (let i = 0; i < 20 && today()?.energy !== null; i++) await page.waitForTimeout(50);
+  assert.equal(today()?.energy, null);
+  assert.deepEqual(rows.get("reflections")?.find(({ id }) => id === "2026-12-23"), legacy);
+});
+
 test("a failed calendar save keeps the dialog and its draft open", async () => {
   const { page, failedWrites, rows } = await openApp();
   failedWrites.add("calendar_events");
