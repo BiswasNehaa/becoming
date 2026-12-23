@@ -63,7 +63,7 @@ export async function readCollection<T>(collection: string): Promise<T[]> {
   return (await loadCollection<T>(collection)).items;
 }
 
-export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, next: T[], ifUnchangedId?: string): Promise<T[]> {
+export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, next: T[], ifUnchangedId?: string, removeFirst = false): Promise<T[]> {
   const { collection, owner, items } = snapshot;
   const changes = diffCollection(items, next);
   if (!changes.upserts.length && !changes.removedIds.length) return items;
@@ -78,6 +78,7 @@ export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, n
 
   if (isHosted) {
     if (!supabase || !owner || owner !== await currentUserId(supabase)) throw new Error("Your account changed — reload before saving.");
+    const client = supabase;
     if (expected !== undefined) {
       const item = changes.upserts[0];
       if (expected === null) {
@@ -93,6 +94,16 @@ export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, n
       }
       return applyCollectionChanges(items, changes);
     }
+    const remove = async () => {
+      for (let i = 0; i < changes.removedIds.length; i += 100) {
+        const { error } = await client.from("records").delete().eq("user_id", owner).eq("collection", collection)
+          .in("id", changes.removedIds.slice(i, i + 100));
+        if (error) throw error;
+      }
+    };
+    // Sleep replacements remove obsolete fragments before inserting their
+    // replacement, so a failed second request cannot leave extra old hours.
+    if (removeFirst) await remove();
     for (let i = 0; i < changes.upserts.length; i += 500) {
       const { error } = await supabase.from("records").upsert(
         changes.upserts.slice(i, i + 500).map((item) => ({ user_id: owner, collection, id: item.id, data: item })),
@@ -100,11 +111,7 @@ export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, n
       );
       if (error) throw error;
     }
-    for (let i = 0; i < changes.removedIds.length; i += 100) {
-      const { error } = await supabase.from("records").delete().eq("user_id", owner).eq("collection", collection)
-        .in("id", changes.removedIds.slice(i, i + 100));
-      if (error) throw error;
-    }
+    if (!removeFirst) await remove();
     return applyCollectionChanges(items, changes);
   }
 
@@ -171,7 +178,7 @@ export function useCollection<T extends WithId>(collection: string) {
     void refresh();
   }, [refresh]);
 
-  const setItems = useCallback((update: CollectionUpdate<T>, options?: { ifUnchanged: string }): Promise<boolean> => {
+  const setItems = useCallback((update: CollectionUpdate<T>, options?: { ifUnchanged?: string; removeFirst?: boolean }): Promise<boolean> => {
     if (refreshing.current || snapshot.current?.collection !== collection) {
       setSyncError("This data hasn't loaded. Reload before saving.");
       return Promise.resolve(false);
@@ -180,7 +187,7 @@ export function useCollection<T extends WithId>(collection: string) {
       const before = snapshot.current;
       if (before?.collection !== collection) return false;
       try {
-        const saved = await writeCollection(before, update(before.items), options?.ifUnchanged);
+        const saved = await writeCollection(before, update(before.items), options?.ifUnchanged, options?.removeFirst);
         if (saved !== before.items) {
           snapshot.current = { ...before, items: saved };
           setLoaded(snapshot.current);
