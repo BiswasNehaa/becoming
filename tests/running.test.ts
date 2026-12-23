@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatRunPace, type ExerciseEntry } from "../src/lib/health";
+import { formatRunPace, runDetailsFrom, type ExerciseEntry } from "../src/lib/health";
 import { buildPracticeDays, focusStatus } from "../src/lib/practiceActivity";
 import { computeCategoryStreak, computeOverallDayStreak } from "../src/lib/streaks";
 import type { TimeEntry } from "../src/lib/types";
@@ -45,4 +45,12 @@ test("multiple runs and a manual block count as one day without double-counting 
   assert.equal(focusStatus(activity.get(practice.id)?.get(date), 40).done, true);
   assert.equal(buildPracticeDays([block], [practice], runs.slice(0, 1)).get(practice.id)?.get(date), 35);
   assert.equal(block.endMin, 515);
+});
+
+test("run source is optional, kept when set, and dropped when cleared", () => {
+  assert.deepEqual(runDetailsFrom({ distanceKm: "5", effort: "" }, "Strava"), { distanceKm: 5, source: "Strava" });
+  assert.deepEqual(runDetailsFrom({ distanceKm: "5" }, ""), { distanceKm: 5 });
+  assert.equal(runDetailsFrom({}, ""), undefined);
+  assert.deepEqual(runDetailsFrom({}, "Nike Run Club"), { source: "Nike Run Club" });
+  assert.deepEqual(runDetailsFrom({ repeats: "abc" }, "  "), undefined);
 });
