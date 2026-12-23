@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { shiftDate, todayId } from "../src/lib/dates";
+import type { ExerciseEntry } from "../src/lib/health";
+import { countRunDays, DEFAULT_RUNNING_PLAN, planForDate } from "../src/lib/runningPlan";
+
+const start = DEFAULT_RUNNING_PLAN.startDate;
+const lookup = (offset: number, repeatedWeeks: number[] = []) =>
+  planForDate({ ...DEFAULT_RUNNING_PLAN, repeatedWeeks }, shiftDate(start, offset));
+
+test("all eight program weeks use the prescribed days, intervals, and total minutes", () => {
+  const days = ["walk", "run", "walk", "run", "walk", "run", "rest"];
+  const weeks = [
+    [1, 2, 6, 28],
+    [1, 2, 8, 34],
+    [2, 2, 6, 34],
+    [3, 2, 5, 35],
+    [4, 2, 4, 34],
+    [5, 2, 4, 38],
+    [7, 2, 3, 37],
+    [8, 2, 3, 40],
+  ];
+  for (const [weekIndex, [runIntervalMin, walkIntervalMin, repeats, totalMinutes]] of weeks.entries()) {
+    for (const [dayIndex, type] of days.entries()) {
+      const scheduled = lookup(weekIndex * 7 + dayIndex);
+      assert.equal(scheduled.type, type);
+      assert(scheduled.type !== "before-start" && scheduled.type !== "complete");
+      assert.equal(scheduled.week, weekIndex + 1);
+      assert.equal(scheduled.day, dayIndex + 1);
+      if (scheduled.type === "run") {
+        assert.deepEqual(scheduled.intervals, { runIntervalMin, walkIntervalMin, repeats });
+        assert.equal(scheduled.totalMinutes, totalMinutes);
+      }
+    }
+  }
+});
+
+test("the day before the plan and the day after the last rest day are out of the schedule", () => {
+  assert.deepEqual(lookup(-1), { type: "before-start" });
+  assert.equal(lookup(55).type, "rest");
+  assert.deepEqual(lookup(56), { type: "complete" });
+});
+
+test("repeating the same week once and twice shifts later weeks; removing the last repeat undoes it", () => {
+  const repeats = [1, 1];
+  assert.deepEqual(lookup(8, repeats.slice(0, 1)), {
+    type: "run", week: 1, day: 2, repeat: 1, weekStart: "2026-12-31", nextWeekStart: "2027-01-07",
+    intervals: { runIntervalMin: 1, walkIntervalMin: 2, repeats: 6 }, totalMinutes: 28,
+  });
+  assert.deepEqual(lookup(15, repeats), {
+    type: "run", week: 1, day: 2, repeat: 2, weekStart: "2027-01-07", nextWeekStart: "2027-01-14",
+    intervals: { runIntervalMin: 1, walkIntervalMin: 2, repeats: 6 }, totalMinutes: 28,
+  });
+  const later = lookup(22, repeats);
+  assert(later.type === "run");
+  assert.equal(later.week, 2);
+  assert.equal(lookup(69, repeats).type, "rest");
+  assert.equal(lookup(70, repeats).type, "complete");
+  const undone = lookup(15, repeats.slice(0, -1));
+  assert(undone.type === "run");
+  assert.equal(undone.week, 2);
+  assert.equal(undone.weekStart, "2027-01-07");
+  assert.deepEqual(repeats, [1, 1]);
+});
+
+function exercise(id: string, date: string, activity = "Run"): ExerciseEntry {
+  return { id, date, activity, durationMin: 28, caloriesBurned: 0 };
+}
+
+test("a 2 AM run counts once on the previous tracking day and stays in its plan week", () => {
+  const early = todayId(new Date("2026-12-31T02:00:00+05:30"));
+  assert.equal(early, "2026-12-30");
+  const day = planForDate(DEFAULT_RUNNING_PLAN, early);
+  assert(day.type === "rest");
+  assert.equal(day.week, 1);
+  assert.equal(countRunDays([
+    exercise("early", early),
+    exercise("same-day", early, "Running"),
+    exercise("walk", start, "Walk"),
+    exercise("next-week", "2026-12-31"),
+    exercise("before-plan", "2026-12-23"),
+  ], day), 1);
+});
+
+test("changing the start date reassigns the schedule and counts without rewriting exercise or repeats", () => {
+  const plan = { ...DEFAULT_RUNNING_PLAN, repeatedWeeks: [2] };
+  const date = "2026-12-27";
+  const logged = [exercise("saved", "2026-12-25")];
+  const before = planForDate(plan, date);
+  const changed = { ...plan, startDate: "2026-12-26" };
+  const after = planForDate(changed, date);
+  assert(before.type === "run" && after.type === "run");
+  assert.equal(before.day, 4);
+  assert.equal(after.day, 2);
+  assert.equal(countRunDays(logged, before), 1);
+  assert.equal(countRunDays(logged, after), 0);
+  assert.deepEqual(logged, [exercise("saved", "2026-12-25")]);
+  assert.deepEqual(changed.repeatedWeeks, [2]);
+});
