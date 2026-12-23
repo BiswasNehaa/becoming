@@ -22,10 +22,14 @@ export function diffCollection<T extends WithId>(before: T[], after: T[]): Colle
 }
 
 export function applyCollectionChanges<T extends WithId>(items: T[], { upserts, removedIds }: CollectionChanges<T>): T[] {
-  const byId = new Map(items.map((item) => [item.id, item]));
-  for (const id of removedIds) byId.delete(id);
-  for (const item of upserts) byId.set(item.id, item);
-  return [...byId.values()];
+  const pending = new Map(upserts.map((item) => [item.id, item]));
+  const removed = new Set(removedIds);
+  const kept = items.filter((item) => !removed.has(item.id)).map((item) => {
+    const replacement = pending.get(item.id);
+    pending.delete(item.id);
+    return replacement ?? item;
+  });
+  return [...kept, ...pending.values()];
 }
 
 export async function collectPages<T>(readPage: (last: T | undefined) => Promise<T[]>): Promise<T[]> {

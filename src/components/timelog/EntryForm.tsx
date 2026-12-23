@@ -95,7 +95,8 @@ export function EntryForm({
     if (disabled || saving) return;
     const startMin = timeStringToMinutes(start);
     const clockEnd = timeStringToMinutes(end);
-    if (!Number.isFinite(startMin) || !Number.isFinite(clockEnd) || clockEnd === startMin) {
+    const existingFullDay = editingEntry?.endMin === MINUTES_IN_DAY && startMin === 0 && clockEnd === 0;
+    if (!Number.isFinite(startMin) || !Number.isFinite(clockEnd) || (clockEnd === startMin && !existingFullDay)) {
       setError("Enter two different times.");
       return;
     }
@@ -108,7 +109,7 @@ export function EntryForm({
       id: editingEntry?.id ?? (draftIds.current.first ??= makeId()),
       date: calendarDateForBlock(date, startMin),
       startMin,
-      endMin: clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd,
+      endMin: existingFullDay || clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd,
       categoryId,
       note: note.trim() || undefined,
     }, () => draftIds.current.second ??= makeId());

@@ -44,7 +44,8 @@ export function Reading() {
     // has real day-by-day data to compare instead of a lifetime total.
     const existing = books.find((b) => b.id === book.id);
     const pagesDelta = book.currentPage - (existing?.currentPage ?? 0);
-    const completedDate = book.status === "completed" ? (existing?.completedDate ?? todayId()) : existing?.completedDate;
+    const date = todayId();
+    const completedDate = book.status === "completed" ? (existing?.completedDate ?? date) : existing?.completedDate;
     const finalBook: Book = { ...book, completedDate };
 
     const saved = await setBooks((prev) => {
@@ -54,7 +55,8 @@ export function Reading() {
 
     if (!saved) return;
     if (pagesDelta > 0) {
-      await setSessions((prev) => [...prev, { id: makeId(), date: todayId(), bookId: finalBook.id, pagesRead: pagesDelta }]);
+      const session = { id: makeId(), date, bookId: finalBook.id, pagesRead: pagesDelta };
+      await setSessions((prev) => [...prev, session]);
     }
 
     setEditingBook(null);

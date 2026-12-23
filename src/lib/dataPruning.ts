@@ -1,5 +1,5 @@
 import { shiftDate, todayId } from "@/lib/dates";
-import { loadCollection, readCollection, writeCollection } from "@/lib/store";
+import { loadCollection, writeCollection } from "@/lib/store";
 
 const RETENTION_DAYS = 60;
 
@@ -16,7 +16,7 @@ export function cutoffDate(): string {
   return shiftDate(todayId(), -RETENTION_DAYS);
 }
 
-export type PruneScan = { collection: PrunableCollection; oldIds: string[] };
+export type PruneScan = { collection: PrunableCollection; owner: string | null; oldIds: string[] };
 
 /** Read-only pass: how much WOULD be removed, without touching anything —
  * so the cleanup action can show a real number before asking for
@@ -25,8 +25,8 @@ export async function scanPrunableData(): Promise<PruneScan[]> {
   const cutoff = cutoffDate();
   const results: PruneScan[] = [];
   for (const collection of PRUNABLE_COLLECTIONS) {
-    const items = await readCollection<DatedRecord>(collection);
-    results.push({ collection, oldIds: items.filter((i) => i.date < cutoff).map((item) => item.id) });
+    const { owner, items } = await loadCollection<DatedRecord>(collection);
+    results.push({ collection, owner, oldIds: items.filter((i) => i.date < cutoff).map((item) => item.id) });
   }
   return results;
 }
@@ -36,9 +36,11 @@ export async function scanPrunableData(): Promise<PruneScan[]> {
  * confirmed — never runs on its own. */
 export async function pruneOldData(scan: PruneScan[]): Promise<number> {
   const cutoff = cutoffDate();
-  const loaded = await Promise.all(scan.filter(({ oldIds }) => oldIds.length).map(async ({ collection, oldIds }) => (
-    { snapshot: await loadCollection<DatedRecord>(collection), oldIds: new Set(oldIds) }
-  )));
+  const loaded = await Promise.all(scan.filter(({ oldIds }) => oldIds.length).map(async ({ collection, owner, oldIds }) => {
+    const snapshot = await loadCollection<DatedRecord>(collection);
+    if (snapshot.owner !== owner) throw new Error("Your account changed after the cleanup preview.");
+    return { snapshot, oldIds: new Set(oldIds) };
+  }));
   let removed = 0;
   for (const { snapshot, oldIds } of loaded) {
     const kept = snapshot.items.filter((i) => i.date >= cutoff || !oldIds.has(i.id));

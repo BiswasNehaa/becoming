@@ -20,6 +20,12 @@ test("a no-op creates no writes or deletions", () => {
   assert.deepEqual(diffCollection(before, [{ value: 1, id: "item" }]), { upserts: [], removedIds: [] });
 });
 
+test("patching a collection preserves unrelated legacy rows that share an id", () => {
+  const old = [{ id: "legacy", value: 1 }, { id: "legacy", value: 2 }, { id: "edit", value: 3 }];
+  const change = { upserts: [{ id: "edit", value: 4 }], removedIds: [] };
+  assert.deepEqual(applyCollectionChanges(old, change), [...old.slice(0, 2), change.upserts[0]]);
+});
+
 test("pagination keeps all rows in order even when a page is short", async () => {
   const rows = Array.from({ length: 1203 }, (_, id) => ({ id }));
   assert.deepEqual(await collectPages<{ id: number }>(async (last) => {
