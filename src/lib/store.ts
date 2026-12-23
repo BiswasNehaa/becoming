@@ -9,6 +9,12 @@ const PAGE_SIZE = 1000;
 type Snapshot<T> = { collection: string; owner: string | null; items: T[] };
 type CollectionUpdate<T> = (prev: T[]) => T[];
 
+class CollectionConflictError extends Error {
+  constructor() {
+    super("The record changed in another tab or on another device.");
+  }
+}
+
 export const CollectionLoadErrors = createContext<(key: string, error: string | null) => void>(() => {});
 
 function apiUrl(collection: string) {
@@ -57,13 +63,36 @@ export async function readCollection<T>(collection: string): Promise<T[]> {
   return (await loadCollection<T>(collection)).items;
 }
 
-export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, next: T[]): Promise<T[]> {
+export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, next: T[], ifUnchangedId?: string): Promise<T[]> {
   const { collection, owner, items } = snapshot;
   const changes = diffCollection(items, next);
   if (!changes.upserts.length && !changes.removedIds.length) return items;
 
+  let expected: T | null | undefined;
+  if (ifUnchangedId !== undefined) {
+    if (changes.upserts.length !== 1 || changes.upserts[0].id !== ifUnchangedId || changes.removedIds.length) {
+      throw new Error("A conditional save can only change one record.");
+    }
+    expected = items.find((item) => item.id === ifUnchangedId) ?? null;
+  }
+
   if (isHosted) {
     if (!supabase || !owner || owner !== await currentUserId(supabase)) throw new Error("Your account changed — reload before saving.");
+    if (expected !== undefined) {
+      const item = changes.upserts[0];
+      if (expected === null) {
+        const { error } = await supabase.from("records").insert({ user_id: owner, collection, id: item.id, data: item });
+        if (error?.code === "23505") throw new CollectionConflictError();
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.from("records").update({ data: item })
+          .eq("user_id", owner).eq("collection", collection).eq("id", item.id)
+          .eq("data", JSON.stringify(expected)).select("id").maybeSingle();
+        if (error) throw error;
+        if (!data) throw new CollectionConflictError();
+      }
+      return applyCollectionChanges(items, changes);
+    }
     for (let i = 0; i < changes.upserts.length; i += 500) {
       const { error } = await supabase.from("records").upsert(
         changes.upserts.slice(i, i + 500).map((item) => ({ user_id: owner, collection, id: item.id, data: item })),
@@ -82,8 +111,9 @@ export async function writeCollection<T extends WithId>(snapshot: Snapshot<T>, n
   const res = await fetch(apiUrl(collection), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(changes),
+    body: JSON.stringify({ ...changes, expected }),
   });
+  if (res.status === 409 && expected !== undefined) throw new CollectionConflictError();
   if (!res.ok) throw new Error(`Save failed (${res.status}).`);
   return await res.json() as T[];
 }
@@ -139,7 +169,7 @@ export function useCollection<T extends WithId>(collection: string) {
     void refresh();
   }, [refresh]);
 
-  const setItems = useCallback((update: CollectionUpdate<T>): Promise<boolean> => {
+  const setItems = useCallback((update: CollectionUpdate<T>, options?: { ifUnchanged: string }): Promise<boolean> => {
     if (refreshing.current || snapshot.current?.collection !== collection) {
       setSyncError("This data hasn't loaded. Reload before saving.");
       return Promise.resolve(false);
@@ -148,7 +178,7 @@ export function useCollection<T extends WithId>(collection: string) {
       const before = snapshot.current;
       if (before?.collection !== collection) return false;
       try {
-        const saved = await writeCollection(before, update(before.items));
+        const saved = await writeCollection(before, update(before.items), options?.ifUnchanged);
         if (saved !== before.items) {
           snapshot.current = { ...before, items: saved };
           setLoaded(snapshot.current);
@@ -156,6 +186,18 @@ export function useCollection<T extends WithId>(collection: string) {
         }
         return true;
       } catch (err) {
+        if (err instanceof CollectionConflictError) {
+          try {
+            const latest = await loadCollection<T>(collection);
+            if (latest.owner !== before.owner) throw new Error("Your account changed.");
+            snapshot.current = latest;
+            setLoaded(latest);
+            setSyncError(`${err.message} Review the updated version and try again.`);
+          } catch {
+            setSyncError(`${err.message} Couldn't load the updated version. Try again when connected.`);
+          }
+          return false;
+        }
         setSyncError(`Couldn't save ${collection.replaceAll("_", " ")}. ${errorDetail(err)}`);
         return false;
       }
