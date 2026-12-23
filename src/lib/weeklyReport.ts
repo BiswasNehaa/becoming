@@ -1,4 +1,4 @@
-import type { DailyReflection } from "@/lib/reflections";
+import { hasReflectionContent, type DailyReflection } from "@/lib/reflections";
 import type { FoodEntry } from "@/lib/nutrition";
 import type { PracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
@@ -21,10 +21,7 @@ function daysWithAny7(dateHasEntry: (date: string) => boolean): number {
 }
 
 export function reflectionWeeklyPct(reflections: DailyReflection[]): number {
-  const has = (d: string) => {
-    const r = reflections.find((x) => x.date === d);
-    return !!r && (r.mood !== null || !!r.productivity || Object.values(r.checks).some(Boolean) || !!r.learned || !!r.improveTomorrow);
-  };
+  const has = (d: string) => hasReflectionContent(reflections.find((x) => x.date === d));
   return Math.round((daysWithAny7(has) / 7) * 100);
 }
 
