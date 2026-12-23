@@ -64,7 +64,7 @@ export function computeDomainStats(days: string[], data: AnalysisData): DomainSt
   const exerciseInRange = data.exercise.filter((e) => daySet.has(e.date));
   const stepsInRange = data.steps.filter((s) => daySet.has(s.date) && s.steps > 0);
   const sleepInRange = data.sleep.filter((session) => !session.nap && daySet.has(session.wakeDay));
-  const healthDates = new Set([...exerciseInRange.map((e) => e.date), ...stepsInRange.map((s) => s.date), ...sleepInRange.map((session) => session.wakeDay)]);
+  const healthDates = new Set([...exerciseInRange.map((e) => e.date), ...stepsInRange.map((s) => s.date)]);
   const caloriesBurned = exerciseInRange.reduce((sum, e) => sum + e.caloriesBurned, 0);
   const sleepMinutes = Array.from(nightMinutesByDay(sleepInRange).values()).reduce((sum, minutes) => sum + minutes, 0);
   const healthDetail = `${Math.round(caloriesBurned).toLocaleString()} kcal burned${sleepMinutes ? ` · ${formatDuration(sleepMinutes)} sleep` : ""}`;
