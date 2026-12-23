@@ -3,7 +3,7 @@ import { Pencil } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DayNavHeader } from "@/components/DayNavHeader";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
@@ -13,6 +13,7 @@ import { HealthWeeklyReviewCard } from "@/components/health/HealthWeeklyReviewCa
 import { StepsTracker } from "@/components/health/StepsTracker";
 import { useDayNav } from "@/hooks/useDayNav";
 import { useSaveForm } from "@/hooks/useSaveForm";
+import { formatDateId } from "@/lib/dates";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
@@ -22,7 +23,7 @@ export function Health() {
   const location = useLocation();
   const navigate = useNavigate();
   const suggestedRun = (location.state as { plannedRun?: ExerciseDraft } | null)?.plannedRun;
-  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav(suggestedRun?.date);
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
   const { items: allExercise, setItems: setAllExercise, loading, ready: exerciseReady, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
   const { items: allSteps, setItems: setAllSteps, ready: stepsReady, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
   const { items: targetDocs, setItems: setTargetDocs, ready: targetsReady, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
@@ -32,7 +33,8 @@ export function Health() {
   const { save: saveGoalDraft, saving: savingGoal } = useSaveForm();
   const exerciseCard = useRef<HTMLDivElement>(null);
   const [finishedSuggestionKey, setFinishedSuggestionKey] = useState<string | null>(null);
-  const plannedRun = !editingEntry && suggestedRun?.date === viewDate && finishedSuggestionKey !== location.key ? suggestedRun : undefined;
+  const plannedRun = !editingEntry && exerciseReady && suggestedRun?.id && finishedSuggestionKey !== location.key
+    && !allExercise.some((entry) => entry.id === suggestedRun.id) ? suggestedRun : undefined;
 
   useEffect(() => {
     if (plannedRun && exerciseReady) exerciseCard.current?.scrollIntoView({ block: "start" });
@@ -40,9 +42,8 @@ export function Health() {
 
   useEffect(() => {
     if (finishedSuggestionKey !== location.key) return;
-    if (isToday) goToday();
     void navigate(location.pathname, { replace: true });
-  }, [finishedSuggestionKey, location.key, location.pathname, navigate, isToday, goToday]);
+  }, [finishedSuggestionKey, location.key, location.pathname, navigate]);
 
   function clearPlannedRun() {
     setFinishedSuggestionKey(location.key);
@@ -68,8 +69,9 @@ export function Health() {
   async function saveEntry(entry: ExerciseEntry) {
     const saved = await setAllExercise((prev) => {
       const exists = prev.some((e) => e.id === entry.id);
+      if (plannedRun && exists) return prev;
       return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
-    });
+    }, plannedRun ? { ifUnchanged: entry.id } : undefined);
     if (saved) {
       setEditingEntry((current) => current?.id === entry.id ? null : current);
       if (plannedRun) clearPlannedRun();
@@ -148,6 +150,7 @@ export function Health() {
       <Card ref={exerciseCard} className="glass-panel scroll-mt-4 rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="p-0">
           <CardTitle className="font-display text-lg font-semibold">{editingEntry ? "Edit exercise" : plannedRun ? "Log planned run" : "Log exercise"}</CardTitle>
+          {plannedRun && <CardDescription>{formatDateId(plannedRun.date, { weekday: "long", month: "long", day: "numeric" })}</CardDescription>}
         </CardHeader>
         <CardContent className="p-0 pt-4">
           {exerciseReady && (

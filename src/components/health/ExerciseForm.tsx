@@ -73,8 +73,8 @@ export function ExerciseForm({
     setSaving(true);
     const saved = await onSave({
       ...editingEntry,
-      id: editingEntry?.id ?? (draftId.current ??= makeId()),
-      date: editingEntry?.date ?? date,
+      id: editingEntry?.id ?? plannedRun?.id ?? (draftId.current ??= makeId()),
+      date: editingEntry?.date ?? plannedRun?.date ?? date,
       activity: activity.trim(),
       durationMin: numberField(durationMin),
       caloriesBurned: numberField(caloriesBurned),

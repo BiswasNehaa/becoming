@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Footprints } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { Button } from "@/components/ui/button";
@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { useSaveForm } from "@/hooks/useSaveForm";
 import { applyCollectionChanges } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
-import type { ExerciseDraft, ExerciseEntry } from "@/lib/health";
-import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, LATEST_PLAN_START_DATE, PLAN_WEEKS, planForDate, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
-import { useCollection } from "@/lib/store";
+import { isRunActivity, type ExerciseDraft, type ExerciseEntry } from "@/lib/health";
+import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, LATEST_PLAN_START_DATE, PLAN_WEEKS, planForDate, repeatRunningPlanWeek, undoRunningPlanRepeat, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
+import { makeId, useCollection } from "@/lib/store";
 
 export function RunningPlanCard({ date, exercise, exerciseReady }: { date: string; exercise: ExerciseEntry[]; exerciseReady: boolean }) {
   const { items, setItems, ready, loading, syncError } = useCollection<RunningPlan>("running_plan");
@@ -19,13 +19,21 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
   const [dateError, setDateError] = useState(false);
   const dateFieldId = useId();
   const { save, saving } = useSaveForm();
+  const navigate = useNavigate();
 
   const plan = items.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
   const scheduled = ready ? planForDate(plan, date) : null;
   const activeDay = scheduled && "week" in scheduled ? scheduled : null;
-  const runDraft: ExerciseDraft | null = scheduled?.type === "run" ? {
-    date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
-  } : null;
+  const runLogged = exercise.some((entry) => entry.date === date && isRunActivity(entry.activity));
+  const canUndo = ready && exerciseReady && undoRunningPlanRepeat(plan, date, exercise) !== plan;
+
+  function openRun() {
+    if (scheduled?.type !== "run" || !exerciseReady || runLogged) return;
+    const plannedRun: ExerciseDraft = {
+      id: makeId(), date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
+    };
+    void navigate("/health", { state: { plannedRun } });
+  }
 
   function savePlan(update: (current: RunningPlan) => RunningPlan) {
     if (!ready) return Promise.resolve(false);
@@ -64,14 +72,15 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
               </p>
             ) : <p className="text-sm font-medium">{activeDay.type === "walk" ? "Easy walk" : "Rest"}</p>}
             {exerciseReady && <p className="text-sm text-muted-foreground">Runs done this week: {countRunDays(exercise, activeDay)} / 3</p>}
+            {activeDay.type === "run" && runLogged && <p className="text-sm text-sage">Run logged today</p>}
           </div>
         )}
         {ready && (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              {runDraft && (
-                <Button asChild size="sm">
-                  <Link to="/health" state={{ plannedRun: runDraft }}>Mark done</Link>
+              {scheduled?.type === "run" && exerciseReady && !runLogged && (
+                <Button type="button" size="sm" onClick={openRun}>
+                  Mark done
                 </Button>
               )}
               {startDraft === null && (
@@ -82,17 +91,13 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
                   Edit start date
                 </Button>
               )}
-              {activeDay && (
-                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() =>
-                  savePlan((current) => ({ ...current, repeatedWeeks: [...current.repeatedWeeks, activeDay.week] }))
-                }>
-                  Repeat this week
+              {(activeDay || scheduled?.type === "complete") && (
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => savePlan((current) => repeatRunningPlanWeek(current, date))}>
+                  {activeDay ? "Repeat this week" : "Repeat last week"}
                 </Button>
               )}
-              {plan.repeatedWeeks.length > 0 && (
-                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() =>
-                  savePlan((current) => ({ ...current, repeatedWeeks: current.repeatedWeeks.slice(0, -1) }))
-                }>
+              {canUndo && (
+                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => savePlan((current) => undoRunningPlanRepeat(current, date, exercise))}>
                   Undo repeat
                 </Button>
               )}

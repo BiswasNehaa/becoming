@@ -319,7 +319,7 @@ test("the running plan rolls over at 4 AM and opens a prefilled run without savi
 
   // Still the same tracking day at 2 AM on the next calendar date.
   await page.clock.setSystemTime(new Date("2026-12-26T02:00:00+05:30"));
-  await page.getByRole("link", { name: "Mark done", exact: true }).click();
+  await page.getByRole("button", { name: "Mark done", exact: true }).click();
   await page.getByText("Log planned run", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Activity", { exact: true }).inputValue(), "Run");
   assert.equal(await page.getByLabel("Total minutes", { exact: true }).inputValue(), "28");
@@ -336,6 +336,8 @@ test("the running plan rolls over at 4 AM and opens a prefilled run without savi
 
   await page.goto(base);
   await page.getByText("Runs done this week: 1 / 3", { exact: true }).waitFor();
+  await page.getByText("Run logged today", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Mark done", exact: true }).count(), 0);
   assert.equal(writes.length, 1);
   assert(!rows.has("time_entries"));
 });
@@ -373,7 +375,7 @@ test("saving a planned run in the background leaves the user on the new page", a
   try {
     await page.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
     await page.goto(base);
-    await page.getByRole("link", { name: "Mark done", exact: true }).click();
+    await page.getByRole("button", { name: "Mark done", exact: true }).click();
     const sent = page.waitForRequest((request) => request.url() === `${base}/api/collections/exercise_entries` && request.method() === "PATCH");
     await page.getByRole("button", { name: "Add exercise", exact: true }).click();
     await sent;
@@ -388,9 +390,43 @@ test("saving a planned run in the background leaves the user on the new page", a
     await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
     assert.equal(page.url(), `${base}/nutrition`);
     assert.equal(rows.get("exercise_entries")?.length, 1);
+
+    await page.goBack();
+    await page.getByText("Log exercise", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Activity", { exact: true }).inputValue(), "");
+    assert.equal(rows.get("exercise_entries")?.length, 1);
   } finally {
     resolve();
   }
+});
+
+test("Health rolls over at 4 AM while an open planned run keeps its original tracking date", async () => {
+  const { page, rows } = await openApp();
+  await page.clock.install({ time: new Date("2026-12-26T03:59:00+05:30") });
+  await page.goto(base);
+  await page.getByRole("button", { name: "Mark done", exact: true }).click();
+  await page.getByText("Log planned run", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Friday, December 25", exact: true }).waitFor();
+  await page.clock.fastForward(61_000);
+  await page.getByRole("heading", { name: "Saturday, December 26", exact: true }).waitFor();
+  await page.getByText("Friday, December 25", { exact: true }).waitFor();
+  const saved = patchResponse(page, "exercise_entries");
+  await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+  assert((await saved).ok());
+  assert.equal(rows.get("exercise_entries")?.[0].date, "2026-12-25");
+});
+
+test("the dashboard can repeat Week 8 after completion and undo it before use", async () => {
+  const { page, rows } = await openApp();
+  await page.clock.setFixedTime(new Date("2027-03-10T12:00:00+05:30"));
+  await page.goto(base);
+  await page.getByText("Plan complete", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Repeat last week", exact: true }).click();
+  await page.getByText("Week 8 of 8 · Day 1 of 7 · Repeat 1", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("running_plan")?.[0].finalWeekStarts, ["2027-03-10"]);
+  await page.getByRole("button", { name: "Undo repeat", exact: true }).click();
+  await page.getByText("Plan complete", { exact: true }).waitFor();
+  assert(!rows.has("exercise_entries"));
 });
 
 test("an unsupported start date cannot be saved and an invalid stored date can be repaired", async () => {

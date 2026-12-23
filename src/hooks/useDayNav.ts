@@ -4,9 +4,9 @@ import { useTodayId } from "@/hooks/useTodayId";
 import { formatDateId, shiftDate } from "@/lib/dates";
 
 /** Shared "which day am I looking at" state + prev/next/today navigation. */
-export function useDayNav(initialDate?: string) {
+export function useDayNav() {
   const today = useTodayId();
-  const [selected, setSelected] = useState<string | null>(initialDate ?? null);
+  const [selected, setSelected] = useState<string | null>(null);
   const viewDate = selected ?? today;
   const goToday = useCallback(() => setSelected(null), []);
 
