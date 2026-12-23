@@ -10,6 +10,16 @@ function getInitialTheme(): "light" | "dark" {
   return stored === "dark" ? "dark" : "light";
 }
 
+/** Apply the saved theme before the first render, so screens outside the app
+ * shell (sign-in, reset password) match it too. */
+export function applyStoredTheme() {
+  try {
+    document.documentElement.classList.toggle("dark", getInitialTheme() === "dark");
+  } catch {
+    // Storage can be blocked (strict privacy settings); fall back to light.
+  }
+}
+
 export function useTheme() {
   const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
 

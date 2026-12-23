@@ -1,11 +1,12 @@
-import { Moon, Sun } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { Moon, Sun, UserRound } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { HEADER_SLOT_ID } from "@/components/HeaderSlot";
 import { useTodayId } from "@/hooks/useTodayId";
 import { formatDateId } from "@/lib/dates";
 import { navItems } from "@/lib/nav";
+import { isHosted } from "@/lib/supabaseClient";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ export function Header() {
   const isDashboard = location.pathname === "/";
   const title = isDashboard
     ? formatDateId(today, { weekday: "long", month: "long", day: "numeric" })
-    : (navItems.find((item) => item.to === location.pathname)?.label ?? "Becoming");
+    : location.pathname === "/account" ? "Account" : (navItems.find((item) => item.to === location.pathname)?.label ?? "Becoming");
 
   return (
     <header className={cn(
@@ -29,6 +30,11 @@ export function Header() {
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
         <div id={HEADER_SLOT_ID} className="flex flex-wrap items-center gap-2 sm:gap-3" />
+        {isHosted && (
+          <Button asChild variant="ghost" size="icon" className="rounded-full text-muted-foreground hover:text-foreground lg:hidden">
+            <Link to="/account" aria-label="Account and password"><UserRound /></Link>
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"

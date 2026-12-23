@@ -1,5 +1,5 @@
-import { LogOut } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { KeyRound, LogOut } from "lucide-react";
+import { Link, NavLink } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
@@ -40,6 +40,9 @@ export function Sidebar() {
       {isHosted && user && (
         <div className="mt-auto border-t border-line pt-3">
           <p className="truncate px-3 text-[11px] text-muted-foreground">{user.email}</p>
+          <Button asChild variant="ghost" size="sm" className="mt-1 w-full justify-start gap-2 text-muted-foreground">
+            <Link to="/account"><KeyRound className="size-3.5" /> Account and password</Link>
+          </Button>
           <Button variant="ghost" size="sm" onClick={signOut} className="mt-1 w-full justify-start gap-2 text-muted-foreground">
             <LogOut className="size-3.5" /> Sign out
           </Button>
