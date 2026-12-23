@@ -250,3 +250,87 @@ test("running fields, failure recovery, and the linked focus work at 360px in bo
   await page.goto(base);
   await page.getByText("Scheduled 1 · Done 0", { exact: true }).waitFor();
 });
+
+test("the running plan keeps a failed start-date draft, persists repeats, and never edits logged runs", async () => {
+  const runs = [{ id: "logged-run", date: "2026-12-23", activity: "Run", durationMin: 28, caloriesBurned: 0 }];
+  const { page, rows, writes, failedWrites } = await openApp({ exercise_entries: runs });
+  await page.goto(base);
+  await page.getByText("Starts on December 24, 2026", { exact: true }).waitFor();
+  assert.equal(writes.length, 0);
+
+  failedWrites.add("running_plan");
+  await page.getByRole("button", { name: "Edit start date", exact: true }).click();
+  const startDate = page.getByLabel("Start date", { exact: true });
+  await startDate.fill("2026-12-23");
+  await page.getByRole("button", { name: "Save start date", exact: true }).click();
+  await page.getByText(/Couldn't save running plan/).waitFor();
+  assert.equal(await startDate.inputValue(), "2026-12-23");
+  assert(!rows.has("running_plan"));
+
+  failedWrites.delete("running_plan");
+  await page.getByRole("button", { name: "Save start date", exact: true }).click();
+  await page.getByText("Week 1 of 8 · Day 1 of 7", { exact: true }).waitFor();
+  await page.getByText("Easy walk", { exact: true }).waitFor();
+  await page.getByText("Runs done this week: 1 / 3", { exact: true }).waitFor();
+  const repeat = page.getByRole("button", { name: "Repeat this week", exact: true });
+  for (const length of [1, 2]) {
+    const saved = patchResponse(page, "running_plan");
+    await repeat.click();
+    assert((await saved).ok());
+    assert.deepEqual(rows.get("running_plan")?.[0].repeatedWeeks, Array(length).fill(1));
+  }
+  const undo = patchResponse(page, "running_plan");
+  await page.getByRole("button", { name: "Undo repeat", exact: true }).click();
+  assert((await undo).ok());
+  assert.deepEqual(rows.get("running_plan"), [{ id: "default", startDate: "2026-12-23", repeatedWeeks: [1] }]);
+
+  await page.clock.setFixedTime(new Date("2026-12-31T02:00:00+05:30"));
+  await page.reload();
+  await page.getByText("Week 1 of 8 · Day 1 of 7 · Repeat 1", { exact: true }).waitFor();
+  await page.getByText("Runs done this week: 0 / 3", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("exercise_entries"), runs);
+  assert(writes.every((request) => request.collection === "running_plan"));
+});
+
+test("the running plan rolls over at 4 AM and opens a prefilled run without saving it", async () => {
+  const { page, rows, writes } = await openApp();
+  await page.clock.install({ time: new Date("2026-12-25T03:59:00+05:30") });
+  await page.goto(base);
+  await page.getByText("Easy walk", { exact: true }).waitFor();
+  await page.clock.fastForward(61_000);
+  await page.getByText("Week 1 of 8 · Day 2 of 7", { exact: true }).waitFor();
+  await page.getByText("Run 1 min, walk 2 min ×6, plus 5 min walk before and after.", { exact: true }).waitFor();
+  await page.getByText("Stop and get medical help for chest pain, fainting or unusual breathlessness.", { exact: true }).waitFor();
+
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+    const viewport = await page.evaluate(() => ({
+      width: window.innerWidth,
+      dark: document.documentElement.classList.contains("dark"),
+      overflow: [...document.querySelectorAll("main .glass-panel")].some((card) => card.getBoundingClientRect().right > window.innerWidth),
+    }));
+    assert.deepEqual(viewport, { width: 360, dark: theme === "dark", overflow: false });
+  }
+
+  // Still the same tracking day at 2 AM on the next calendar date.
+  await page.clock.setSystemTime(new Date("2026-12-26T02:00:00+05:30"));
+  await page.getByRole("link", { name: "Mark done", exact: true }).click();
+  await page.getByText("Log planned run", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Activity", { exact: true }).inputValue(), "Run");
+  assert.equal(await page.getByLabel("Total minutes", { exact: true }).inputValue(), "28");
+  assert.equal(await page.getByLabel("Run min / interval", { exact: true }).inputValue(), "1");
+  assert.equal(await page.getByLabel("Walk min / interval", { exact: true }).inputValue(), "2");
+  assert.equal(await page.getByLabel("Repeats", { exact: true }).inputValue(), "6");
+  assert.equal(writes.length, 0);
+
+  await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+  await page.getByText("Log exercise", { exact: true }).waitFor();
+  assert.equal(rows.get("exercise_entries")?.[0].date, "2026-12-25");
+  assert.equal(rows.get("exercise_entries")?.[0].durationMin, 28);
+  assert.deepEqual(rows.get("exercise_entries")?.[0].run, { runIntervalMin: 1, walkIntervalMin: 2, repeats: 6 });
+
+  await page.goto(base);
+  await page.getByText("Runs done this week: 1 / 3", { exact: true }).waitFor();
+  assert.equal(writes.length, 1);
+  assert(!rows.has("time_entries"));
+});

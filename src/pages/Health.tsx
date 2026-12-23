@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,10 +16,13 @@ import { useSaveForm } from "@/hooks/useSaveForm";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
-import { DEFAULT_HEALTH_TARGETS, totalCaloriesBurned, totalExerciseMinutes, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+import { DEFAULT_HEALTH_TARGETS, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
 
 export function Health() {
-  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const suggestedRun = (location.state as { plannedRun?: ExerciseDraft } | null)?.plannedRun;
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav(suggestedRun?.date);
   const { items: allExercise, setItems: setAllExercise, loading, ready: exerciseReady, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
   const { items: allSteps, setItems: setAllSteps, ready: stepsReady, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
   const { items: targetDocs, setItems: setTargetDocs, ready: targetsReady, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
@@ -26,6 +30,17 @@ export function Health() {
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
   const { save: saveGoalDraft, saving: savingGoal } = useSaveForm();
+  const exerciseCard = useRef<HTMLDivElement>(null);
+  const plannedRun = !editingEntry && suggestedRun?.date === viewDate ? suggestedRun : undefined;
+
+  useEffect(() => {
+    if (plannedRun && exerciseReady) exerciseCard.current?.scrollIntoView({ block: "start" });
+  }, [plannedRun, exerciseReady]);
+
+  function clearPlannedRun() {
+    if (isToday) goToday();
+    void navigate(location.pathname, { replace: true });
+  }
 
   const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] }), [targetDocs]);
   const dayExercise = useMemo(() => allExercise.filter((e) => e.date === viewDate), [allExercise, viewDate]);
@@ -49,7 +64,10 @@ export function Health() {
       const exists = prev.some((e) => e.id === entry.id);
       return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
     });
-    if (saved) setEditingEntry((current) => current?.id === entry.id ? null : current);
+    if (saved) {
+      setEditingEntry((current) => current?.id === entry.id ? null : current);
+      if (plannedRun) clearPlannedRun();
+    }
     return saved;
   }
 
@@ -121,12 +139,21 @@ export function Health() {
         )}
       </Card>
 
-      <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
+      <Card ref={exerciseCard} className="glass-panel scroll-mt-4 rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="p-0">
-          <CardTitle className="font-display text-lg font-semibold">{editingEntry ? "Edit exercise" : "Log exercise"}</CardTitle>
+          <CardTitle className="font-display text-lg font-semibold">{editingEntry ? "Edit exercise" : plannedRun ? "Log planned run" : "Log exercise"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          {exerciseReady && <ExerciseForm key={editingEntry?.id ?? viewDate} date={viewDate} editingEntry={editingEntry} onSave={saveEntry} onCancelEdit={() => setEditingEntry(null)} />}
+          {exerciseReady && (
+            <ExerciseForm
+              key={editingEntry?.id ?? (plannedRun ? location.key : viewDate)}
+              date={viewDate}
+              editingEntry={editingEntry}
+              plannedRun={plannedRun}
+              onSave={saveEntry}
+              onCancel={plannedRun ? clearPlannedRun : () => setEditingEntry(null)}
+            />
+          )}
         </CardContent>
       </Card>
 

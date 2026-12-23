@@ -1,0 +1,114 @@
+import { useId, useState } from "react";
+import { Footprints } from "lucide-react";
+import { Link } from "react-router-dom";
+
+import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useSaveForm } from "@/hooks/useSaveForm";
+import { applyCollectionChanges } from "@/lib/collectionChanges";
+import { formatDateId } from "@/lib/dates";
+import type { ExerciseDraft, ExerciseEntry } from "@/lib/health";
+import { countRunDays, DEFAULT_RUNNING_PLAN, PLAN_WEEKS, planForDate, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
+import { useCollection } from "@/lib/store";
+
+export function RunningPlanCard({ date, exercise, exerciseReady }: { date: string; exercise: ExerciseEntry[]; exerciseReady: boolean }) {
+  const { items, setItems, ready, loading, syncError } = useCollection<RunningPlan>("running_plan");
+  const [startDraft, setStartDraft] = useState<string | null>(null);
+  const dateFieldId = useId();
+  const { save, saving } = useSaveForm();
+
+  const plan = items.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
+  const scheduled = ready ? planForDate(plan, date) : null;
+  const activeDay = scheduled && scheduled.type !== "before-start" && scheduled.type !== "complete" ? scheduled : null;
+  const runDraft: ExerciseDraft | null = scheduled?.type === "run" ? {
+    date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
+  } : null;
+
+  function savePlan(update: (current: RunningPlan) => RunningPlan) {
+    if (!ready) return Promise.resolve(false);
+    return save(() => setItems((previous) => {
+      const current = previous.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
+      return applyCollectionChanges(previous, { upserts: [update(current)], removedIds: [] });
+    }));
+  }
+
+  return (
+    <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
+      <CardHeader className="flex-row items-center gap-2 space-y-0 p-0 pb-4">
+        <Footprints className="size-4 text-primary" aria-hidden="true" />
+        <CardTitle className="font-display text-lg font-semibold">Running plan</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 p-0">
+        <SyncErrorBanner error={syncError} />
+        {loading && <p className="text-sm text-muted-foreground">Loading running plan…</p>}
+        {scheduled?.type === "before-start" && (
+          <p className="text-sm font-medium">
+            Starts on {formatDateId(plan.startDate, { month: "long", day: "numeric", year: "numeric" })}
+          </p>
+        )}
+        {scheduled?.type === "complete" && <p className="text-sm font-medium">Plan complete</p>}
+        {activeDay && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">
+              Week {activeDay.week} of {PLAN_WEEKS} · Day {activeDay.day} of 7
+              {activeDay.repeat > 0 && ` · Repeat ${activeDay.repeat}`}
+            </p>
+            {activeDay.type === "run" ? (
+              <p className="text-sm font-medium">
+                Run {activeDay.intervals.runIntervalMin} min, walk {activeDay.intervals.walkIntervalMin} min ×{activeDay.intervals.repeats},
+                plus {WALK_MINUTES_BEFORE_AND_AFTER} min walk before and after.
+              </p>
+            ) : <p className="text-sm font-medium">{activeDay.type === "walk" ? "Easy walk" : "Rest"}</p>}
+            {exerciseReady && <p className="text-sm text-muted-foreground">Runs done this week: {countRunDays(exercise, activeDay)} / 3</p>}
+          </div>
+        )}
+        {ready && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {runDraft && (
+                <Button asChild size="sm">
+                  <Link to="/health" state={{ plannedRun: runDraft }}>Mark done</Link>
+                </Button>
+              )}
+              {startDraft === null && (
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setStartDraft(plan.startDate)}>
+                  Edit start date
+                </Button>
+              )}
+              {activeDay && (
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() =>
+                  savePlan((current) => ({ ...current, repeatedWeeks: [...current.repeatedWeeks, activeDay.week] }))
+                }>
+                  Repeat this week
+                </Button>
+              )}
+              {plan.repeatedWeeks.length > 0 && (
+                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() =>
+                  savePlan((current) => ({ ...current, repeatedWeeks: current.repeatedWeeks.slice(0, -1) }))
+                }>
+                  Undo repeat
+                </Button>
+              )}
+            </div>
+            {startDraft !== null && (
+              <form className="flex flex-wrap items-end gap-2" onSubmit={async (event) => {
+                event.preventDefault();
+                if (await savePlan((current) => ({ ...current, startDate: startDraft }))) setStartDraft(null);
+              }}>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={dateFieldId} className="text-xs text-muted-foreground">Start date</label>
+                  <Input id={dateFieldId} type="date" className="w-40" required value={startDraft} disabled={saving} onChange={(event) => setStartDraft(event.target.value)} />
+                </div>
+                <Button type="submit" size="sm" disabled={saving}>Save start date</Button>
+                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setStartDraft(null)}>Cancel</Button>
+              </form>
+            )}
+          </>
+        )}
+        <p className="text-xs leading-relaxed text-muted-foreground">Stop and get medical help for chest pain, fainting or unusual breathlessness.</p>
+      </CardContent>
+    </Card>
+  );
+}
