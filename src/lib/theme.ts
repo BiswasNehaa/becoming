@@ -13,7 +13,11 @@ function getInitialTheme(): "light" | "dark" {
 /** Apply the saved theme before the first render, so screens outside the app
  * shell (sign-in, reset password) match it too. */
 export function applyStoredTheme() {
-  document.documentElement.classList.toggle("dark", getInitialTheme() === "dark");
+  try {
+    document.documentElement.classList.toggle("dark", getInitialTheme() === "dark");
+  } catch {
+    // Storage can be blocked (strict privacy settings); fall back to light.
+  }
 }
 
 export function useTheme() {
