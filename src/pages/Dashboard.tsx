@@ -35,7 +35,7 @@ import { buildPracticeDays, focusStatus } from "@/lib/practiceActivity";
 import { practiceToCategory } from "@/lib/practices";
 import { computeOverallDayStreak } from "@/lib/streaks";
 import { makeId, useCollection } from "@/lib/store";
-import { sleepSessions } from "@/lib/sleep";
+import { mergeOverlappingSleep, sleepSessions } from "@/lib/sleep";
 import { entriesByTrackingDay, formatDuration, MINUTES_IN_DAY, splitCalendarBlock, unaccountedMinutes } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
@@ -61,7 +61,7 @@ export function Dashboard() {
   const trackingEntries = useMemo(() => entriesByTrackingDay(allEntries), [allEntries]);
   const activity = useMemo(() => buildPracticeDays(trackingEntries, practices, exercise), [trackingEntries, practices, exercise]);
   const dayEntries = useMemo(() => trackingEntries.filter((e) => e.date === viewDate), [trackingEntries, viewDate]);
-  const totalsEntries = useMemo(() => entriesByTrackingDay(allEntries, true), [allEntries]);
+  const totalsEntries = useMemo(() => entriesByTrackingDay(mergeOverlappingSleep(allEntries), true), [allEntries]);
   const dayTotals = useMemo(() => totalsEntries.filter((e) => e.date === viewDate), [totalsEntries, viewDate]);
   const sleepLinks = useMemo(() => new Map(sleepSessions(allEntries).filter((session) => session.blocks.length > 1 || session.blocks.some((block) => block.sleep)).flatMap((session) =>
     session.blocks.map((block) => [block.id, { groupId: session.id, wakeDay: session.wakeDay }] as const),

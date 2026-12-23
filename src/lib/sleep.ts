@@ -116,6 +116,39 @@ export function nightMinutesByDay(sessions: SleepSession[]): Map<string, number>
   }));
 }
 
+/** For totals only: merge linked sleep blocks that overlap on the same wake
+ * day and calendar date, so shared minutes are counted once. Stored rows and
+ * timelines are unaffected. */
+export function mergeOverlappingSleep(entries: TimeEntry[]): TimeEntry[] {
+  const groups = new Map<string, TimeEntry[]>();
+  const others: TimeEntry[] = [];
+  for (const entry of entries) {
+    if (entry.categoryId !== "sleep" || !entry.sleep) {
+      others.push(entry);
+      continue;
+    }
+    const key = `${entry.sleep.wakeDay}|${entry.date}`;
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  const merged: TimeEntry[] = [];
+  for (const group of groups.values()) {
+    const sorted = [...group].sort((a, b) => a.startMin - b.startMin);
+    let current: TimeEntry = sorted[0];
+    for (const block of sorted.slice(1)) {
+      if (block.startMin <= current.endMin) {
+        current = { ...current, endMin: Math.max(current.endMin, block.endMin) };
+      } else {
+        merged.push(current);
+        current = block;
+      }
+    }
+    merged.push(current);
+  }
+  return [...others, ...merged];
+}
+
 export function sleepSummary(sessions: SleepSession[], wakeDay: string) {
   const nights = nightMinutesByDay(sessions);
   const logged = lastDateIds(7, wakeDay).flatMap((date) => nights.has(date) ? [nights.get(date)!] : []);

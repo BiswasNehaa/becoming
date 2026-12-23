@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isNap, replaceSleepSession, sleepBlocks, sleepDuration, sleepOverlaps, sleepSessions, sleepSummary } from "../src/lib/sleep";
+import { isNap, mergeOverlappingSleep, replaceSleepSession, sleepBlocks, sleepDuration, sleepOverlaps, sleepSessions, sleepSummary } from "../src/lib/sleep";
 import { entriesByTrackingDay } from "../src/lib/timeMath";
 import type { TimeEntry } from "../src/lib/types";
 
@@ -122,4 +122,14 @@ test("older midnight-split sleep blocks form one session and edit or delete toge
   assert.deepEqual(replaceSleepSession(legacy, "late", []), [legacy[1]]);
   assert.deepEqual(replaceSleepSession(legacy, "late", blocks("late", wakeDay, 180, 600)).map(({ id }) => id), ["other", "late"]);
   assert(legacy.every((entry) => !entry.sleep));
+});
+
+test("dashboard totals count overlapping linked sleep once and leave other entries alone", () => {
+  const other: TimeEntry = { id: "work", date: wakeDay, startMin: 600, endMin: 660, categoryId: "work" };
+  const merged = mergeOverlappingSleep([other, ...blocks("first", wakeDay, 360, 420), ...blocks("second", wakeDay, 390, 480)]);
+  const sleepMinutes = merged.filter((entry) => entry.categoryId === "sleep").reduce((sum, entry) => sum + entry.endMin - entry.startMin, 0);
+  assert.equal(sleepMinutes, 120);
+  assert.deepEqual(merged.find(({ id }) => id === "work"), other);
+  const separate = mergeOverlappingSleep([...blocks("a", wakeDay, 1380, 360), ...blocks("b", "2026-12-25", 1380, 360)]);
+  assert.equal(separate.length, 4);
 });
