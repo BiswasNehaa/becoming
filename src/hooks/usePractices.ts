@@ -20,7 +20,7 @@ export function usePractices() {
   }
 
   function updatePractice(id: string, changes: Partial<Omit<Practice, "id">>) {
-    setItems((prev) => prev.map((p) => (p.id === id ? { ...p, ...changes } : p)));
+    return setItems((prev) => prev.map((p) => (p.id === id ? { ...p, ...changes } : p)));
   }
 
   return { practices, addPractice, removePractice, updatePractice, ready, syncError };

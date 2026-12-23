@@ -14,7 +14,7 @@ import { PersonalScoreCard } from "@/components/dashboard/PersonalScoreCard";
 import { QuickAddDialog } from "@/components/dashboard/QuickAddDialog";
 import { ReadingSnapshot } from "@/components/dashboard/ReadingSnapshot";
 import { ReflectionSnapshot } from "@/components/dashboard/ReflectionSnapshot";
-import { focusStatus, TodayFocusList } from "@/components/dashboard/TodayFocusList";
+import { TodayFocusList } from "@/components/dashboard/TodayFocusList";
 import { TodoList } from "@/components/dashboard/TodoList";
 import { WeeklyReportCard } from "@/components/dashboard/WeeklyReportCard";
 import { CategoryBreakdown } from "@/components/timelog/CategoryBreakdown";
@@ -27,8 +27,10 @@ import { useNutritionLinkedStreaks } from "@/hooks/useNutritionLinkedStreaks";
 import { usePractices } from "@/hooks/usePractices";
 import { CATEGORIES } from "@/lib/categories";
 import { applyCollectionChanges } from "@/lib/collectionChanges";
-import { dayIdAt, kolkataClock, shiftDate } from "@/lib/dates";
+import { kolkataClock, shiftDate } from "@/lib/dates";
+import type { ExerciseEntry } from "@/lib/health";
 import { DEFAULT_TARGETS, type FoodEntry, type NutritionTargets } from "@/lib/nutrition";
+import { buildPracticeDays, focusStatus } from "@/lib/practiceActivity";
 import { practiceToCategory } from "@/lib/practices";
 import { computeOverallDayStreak } from "@/lib/streaks";
 import { makeId, useCollection } from "@/lib/store";
@@ -47,6 +49,7 @@ export function Dashboard() {
   const { practices, addPractice, removePractice, updatePractice, ready: practicesReady, syncError: practicesSyncError } = usePractices();
   const { items: food, ready: foodReady } = useCollection<FoodEntry>("food_entries");
   const { items: nutritionTargetDocs, ready: targetsReady } = useCollection<NutritionTargets>("nutrition_targets");
+  const { items: exercise } = useCollection<ExerciseEntry>("exercise_entries");
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
 
   const nutritionTargets = { ...DEFAULT_TARGETS, ...nutritionTargetDocs[0] };
@@ -54,35 +57,33 @@ export function Dashboard() {
 
   const allCategories = useMemo(() => [...CATEGORIES, ...practices.map(practiceToCategory)], [practices]);
   const trackingEntries = useMemo(() => entriesByTrackingDay(allEntries), [allEntries]);
+  const activity = useMemo(() => buildPracticeDays(trackingEntries, practices, exercise), [trackingEntries, practices, exercise]);
   const dayEntries = useMemo(() => trackingEntries.filter((e) => e.date === viewDate), [trackingEntries, viewDate]);
-  const todayEntries = isToday ? dayEntries : trackingEntries.filter((e) => e.date === today);
   const unaccounted = unaccountedMinutes(dayEntries);
 
-  const practicesDoneToday = practices.filter((p) => dayEntries.some((e) => e.categoryId === p.id)).length;
-  const progressPct = practices.length > 0 ? Math.round((practicesDoneToday / practices.length) * 100) : 0;
+  const practicesDone = practices.filter((p) => activity.get(p.id)?.has(viewDate)).length;
+  const progressPct = practices.length > 0 ? Math.round((practicesDone / practices.length) * 100) : 0;
   const focusPractices = useMemo(() => practices.filter((p) => p.isFocus), [practices]);
-  const focusDoneToday = focusPractices.filter((p) => {
-    const minutes = todayEntries.filter((e) => e.categoryId === p.id).reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
-    return focusStatus(minutes, p.targetMinutes).label === "complete" || (!p.targetMinutes && minutes > 0);
-  }).length;
-  const overallStreak = computeOverallDayStreak(practices.map((p) => p.id), trackingEntries);
+  const focusDoneToday = focusPractices.filter((p) => focusStatus(activity.get(p.id)?.get(today), p.targetMinutes).done).length;
+  const overallStreak = computeOverallDayStreak(practices.map((p) => p.id), activity);
 
   async function saveEntry(blocks: TimeEntry[]) {
     const saved = await setAllEntries((prev) => applyCollectionChanges(prev, { upserts: blocks, removedIds: [] }));
-    if (saved) setEditingEntry(null);
+    if (saved) setEditingEntry((current) => blocks.some((block) => block.id === current?.id) ? null : current);
     return saved;
   }
 
-  function deleteEntry(id: string) {
-    setAllEntries((prev) => prev.filter((e) => e.id !== id));
-    if (editingEntry?.id === id) setEditingEntry(null);
+  async function deleteEntry(id: string) {
+    if (await setAllEntries((prev) => prev.filter((e) => e.id !== id))) {
+      setEditingEntry((current) => current?.id === id ? null : current);
+    }
   }
 
   function quickAdd(practiceId: string) {
     const { date, minute } = kolkataClock();
     const crossesMidnight = minute < 30;
     const endMin = crossesMidnight ? MINUTES_IN_DAY + minute : minute;
-    void saveEntry(splitCalendarBlock({
+    return saveEntry(splitCalendarBlock({
       id: makeId(), date: crossesMidnight ? shiftDate(date, -1) : date,
       startMin: endMin - 30, endMin, categoryId: practiceId,
     }, makeId));
@@ -99,7 +100,7 @@ export function Dashboard() {
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/60 px-2 py-2 text-sm font-medium sm:px-3">
           <Trophy className="size-4 text-violet" /> {overallStreak.best}-day <span className="hidden text-muted-foreground md:inline">best</span>
         </span>
-        <QuickAddDialog practices={practices} onQuickAdd={quickAdd} disabled={!entriesReady || !practicesReady} />
+        <QuickAddDialog practices={practices} onQuickAdd={quickAdd} disabled={!entriesReady || !practicesReady} syncError={entriesSyncError} />
       </HeaderSlot>
 
       <SyncErrorBanner error={entriesSyncError ?? practicesSyncError} />
@@ -115,13 +116,14 @@ export function Dashboard() {
             )}
           </CardHeader>
           <CardContent className="p-0">
-            <TodayFocusList
+            {practicesReady && <TodayFocusList
               practices={practices}
-              dayEntries={todayEntries}
+              activity={activity}
+              date={today}
               onSetFocus={(id, targetMinutes) => updatePractice(id, { isFocus: true, targetMinutes })}
               onUnsetFocus={(id) => updatePractice(id, { isFocus: false })}
               onCreateFocus={(label, targetMinutes) => addPractice(label, "sparkles", { targetMinutes, isFocus: true })}
-            />
+            />}
           </CardContent>
         </Card>
 
@@ -165,7 +167,7 @@ export function Dashboard() {
           <CardContent className="p-0 pt-4">
             <EntryForm
               key={editingEntry?.id ?? viewDate}
-              date={editingEntry ? dayIdAt(editingEntry.date, editingEntry.startMin) : viewDate}
+              date={viewDate}
               dayEntries={dayEntries}
               existingEntries={allEntries}
               disabled={!entriesReady || !practicesReady}
@@ -214,12 +216,12 @@ export function Dashboard() {
             </ProgressRing>
             <div className="min-w-0">
               <p className="font-display text-lg font-semibold">
-                {practicesDoneToday} of {practices.length}
+                 {practicesDone} of {practices.length}
               </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {practices.length === 0
                   ? "Add a streak to track"
-                  : practicesDoneToday === practices.length
+                   : practicesDone === practices.length
                     ? `All planned practices logged ${isToday ? "today" : "that day"}.`
                     : `practices logged ${isToday ? "today" : "that day"}`}
               </p>
@@ -232,13 +234,13 @@ export function Dashboard() {
         </Card>
 
         <div className="lg:col-span-3">
-          <InsightBanner practices={practices} entries={trackingEntries} />
+          <InsightBanner practices={practices} activity={activity} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <NutritionSnapshot />
-        <HealthSnapshot />
+        <HealthSnapshot exercise={exercise} date={today} />
         <ReadingSnapshot />
         <LearningSnapshot />
         <ReflectionSnapshot />
@@ -250,19 +252,19 @@ export function Dashboard() {
           <p className="text-sm text-muted-foreground">Last 21 days, and this week&rsquo;s count &mdash; built from the log, no separate check-in needed.</p>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <StreakBoard
-            entries={trackingEntries}
+          {practicesReady && <StreakBoard
+            activity={activity}
             practices={practices}
             onAddPractice={(label, icon, nutritionLinked) => addPractice(label, icon, { nutritionLinked })}
             onRemovePractice={removePractice}
             onToggleLearning={(id, value) => updatePractice(id, { countsAsLearning: value })}
-          />
+          />}
         </CardContent>
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <WeeklyReportCard practices={practices} entries={trackingEntries} />
-        <PersonalScoreCard practices={practices} entries={trackingEntries} />
+        <WeeklyReportCard practices={practices} activity={activity} entries={trackingEntries} />
+        <PersonalScoreCard practices={practices} activity={activity} />
       </div>
     </div>
   );

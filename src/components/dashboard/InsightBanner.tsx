@@ -1,9 +1,9 @@
 import { Lightbulb } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import { generateWeeklyInsight, practiceWeekOverWeek, type InsightPill } from "@/lib/weeklyReport";
-import type { TimeEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PILL_TONE: Record<InsightPill["tone"], string> = {
@@ -12,8 +12,8 @@ const PILL_TONE: Record<InsightPill["tone"], string> = {
   steady: "bg-[var(--sky)]/15 text-[var(--sky)]",
 };
 
-export function InsightBanner({ practices, entries }: { practices: Practice[]; entries: TimeEntry[] }) {
-  const movers = practiceWeekOverWeek(practices, entries);
+export function InsightBanner({ practices, activity }: { practices: Practice[]; activity: PracticeDays }) {
+  const movers = practiceWeekOverWeek(practices, activity);
   const insight = generateWeeklyInsight(movers);
 
   return (

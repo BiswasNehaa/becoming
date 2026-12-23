@@ -1,22 +1,22 @@
 import { PracticeManager } from "@/components/timelog/PracticeManager";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import { PRACTICE_ICONS, type Practice, type PracticeIconKey } from "@/lib/practices";
 import { todayId } from "@/lib/store";
-import { computeCategoryStreak, lastDateIds, loggedDatesForCategory } from "@/lib/streaks";
+import { computeCategoryStreak, lastDateIds } from "@/lib/streaks";
 import { formatDuration } from "@/lib/timeMath";
-import type { TimeEntry } from "@/lib/types";
 
 const STRIP_DAYS = 21;
 
 export function StreakBoard({
-  entries,
+  activity,
   practices,
   onAddPractice,
   onRemovePractice,
   onToggleLearning,
 }: {
-  entries: TimeEntry[];
+  activity: PracticeDays;
   practices: Practice[];
-  onAddPractice: (label: string, icon: PracticeIconKey, nutritionLinked?: boolean) => void;
+  onAddPractice: (label: string, icon: PracticeIconKey, nutritionLinked?: boolean) => Promise<Practice | null>;
   onRemovePractice: (id: string) => void;
   onToggleLearning: (id: string, value: boolean) => void;
 }) {
@@ -36,8 +36,8 @@ export function StreakBoard({
       ) : (
         <div className="space-y-1">
         {practices.map((practice) => {
-          const streak = computeCategoryStreak(practice.id, entries);
-          const loggedDates = loggedDatesForCategory(practice.id, entries);
+          const streak = computeCategoryStreak(practice.id, activity);
+          const loggedDates = activity.get(practice.id);
           const Icon = PRACTICE_ICONS[practice.icon];
           return (
             <div key={practice.id} className="flex items-center gap-2 border-b border-line py-2.5 last:border-b-0 sm:gap-3">
@@ -45,7 +45,7 @@ export function StreakBoard({
               <span className="w-16 shrink-0 truncate text-sm font-medium sm:w-28">{practice.label}</span>
               <div className="flex min-w-0 flex-1 gap-[2px] overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {days.map((day) => {
-                  const done = loggedDates.has(day);
+                  const done = loggedDates?.has(day);
                   const isToday = day === today;
                   return (
                     <div

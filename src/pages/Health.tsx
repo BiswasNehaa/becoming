@@ -11,6 +11,7 @@ import { ExerciseList } from "@/components/health/ExerciseList";
 import { HealthWeeklyReviewCard } from "@/components/health/HealthWeeklyReviewCard";
 import { StepsTracker } from "@/components/health/StepsTracker";
 import { useDayNav } from "@/hooks/useDayNav";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
@@ -18,12 +19,13 @@ import { DEFAULT_HEALTH_TARGETS, totalCaloriesBurned, totalExerciseMinutes, type
 
 export function Health() {
   const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
-  const { items: allExercise, setItems: setAllExercise, loading, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
-  const { items: allSteps, setItems: setAllSteps, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
-  const { items: targetDocs, setItems: setTargetDocs, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
+  const { items: allExercise, setItems: setAllExercise, loading, ready: exerciseReady, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
+  const { items: allSteps, setItems: setAllSteps, ready: stepsReady, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
+  const { items: targetDocs, setItems: setTargetDocs, ready: targetsReady, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
   const [editingEntry, setEditingEntry] = useState<ExerciseEntry | null>(null);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
+  const { save: saveGoalDraft, saving: savingGoal } = useSaveForm();
 
   const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] }), [targetDocs]);
   const dayExercise = useMemo(() => allExercise.filter((e) => e.date === viewDate), [allExercise, viewDate]);
@@ -42,27 +44,29 @@ export function Health() {
     };
   }, [allExercise, allSteps, targets, today]);
 
-  function saveEntry(entry: ExerciseEntry) {
-    setAllExercise((prev) => {
+  async function saveEntry(entry: ExerciseEntry) {
+    const saved = await setAllExercise((prev) => {
       const exists = prev.some((e) => e.id === entry.id);
       return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
     });
-    setEditingEntry(null);
+    if (saved) setEditingEntry((current) => current?.id === entry.id ? null : current);
+    return saved;
   }
 
-  function deleteEntry(id: string) {
-    setAllExercise((prev) => prev.filter((e) => e.id !== id));
-    if (editingEntry?.id === id) setEditingEntry(null);
+  async function deleteEntry(id: string) {
+    if (await setAllExercise((prev) => prev.filter((e) => e.id !== id))) {
+      setEditingEntry((current) => current?.id === id ? null : current);
+    }
   }
 
   function saveSteps(steps: number) {
-    setAllSteps((prev) => [...prev.filter((s) => s.date !== viewDate), { id: viewDate, date: viewDate, steps }]);
+    return setAllSteps((prev) => [...prev.filter((s) => s.date !== viewDate), { id: viewDate, date: viewDate, steps }]);
   }
 
-  function saveGoal(e: React.FormEvent) {
+  async function saveGoal(e: React.FormEvent) {
     e.preventDefault();
-    setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)]);
-    setEditingGoal(false);
+    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)]));
+    if (saved) setEditingGoal(false);
   }
 
   return (
@@ -81,19 +85,19 @@ export function Health() {
                 <p className="mt-1 font-display text-2xl font-bold">{Math.round(caloriesBurned)} kcal</p>
                 <p className="text-xs text-muted-foreground">{exerciseMinutes}m of activity {isToday ? "today" : "that day"}</p>
               </div>
-              <StepsTracker steps={daySteps} targetSteps={targets.stepsGoal} onSave={saveSteps} />
+              {stepsReady && <StepsTracker key={viewDate} steps={daySteps} targetSteps={targets.stepsGoal} onSave={saveSteps} />}
             </div>
             <div className="mt-4 border-t border-line pt-4">
               {editingGoal ? (
                 <form onSubmit={saveGoal} className="flex items-end gap-2">
                   <div className="flex flex-col gap-1">
                     <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Daily step goal</label>
-                    <Input autoFocus type="number" min="0" inputMode="numeric" value={goalDraft} onChange={(e) => setGoalDraft(e.target.value)} className="w-28" />
+                    <Input autoFocus type="number" min="0" inputMode="numeric" value={goalDraft} disabled={savingGoal} onChange={(e) => setGoalDraft(e.target.value)} className="w-28" />
                   </div>
-                  <Button type="submit" size="sm">
+                  <Button type="submit" size="sm" disabled={savingGoal}>
                     Save
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditingGoal(false)}>
+                  <Button type="button" variant="ghost" size="sm" disabled={savingGoal} onClick={() => setEditingGoal(false)}>
                     Cancel
                   </Button>
                 </form>
@@ -103,6 +107,7 @@ export function Health() {
                   variant="ghost"
                   size="sm"
                   className="text-muted-foreground"
+                  disabled={!targetsReady}
                   onClick={() => {
                     setGoalDraft(String(targets.stepsGoal));
                     setEditingGoal(true);
@@ -121,7 +126,7 @@ export function Health() {
           <CardTitle className="font-display text-lg font-semibold">{editingEntry ? "Edit exercise" : "Log exercise"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <ExerciseForm date={viewDate} editingEntry={editingEntry} onSave={saveEntry} onCancelEdit={() => setEditingEntry(null)} />
+          {exerciseReady && <ExerciseForm key={editingEntry?.id ?? viewDate} date={viewDate} editingEntry={editingEntry} onSave={saveEntry} onCancelEdit={() => setEditingEntry(null)} />}
         </CardContent>
       </Card>
 

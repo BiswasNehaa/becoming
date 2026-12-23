@@ -10,6 +10,7 @@ import { useTodayId } from "@/hooks/useTodayId";
 import { computeDomainStats, generateAnalysisMovements, periodDateRanges, type AnalysisData, type AnalysisPeriod } from "@/lib/analysis";
 import type { ExerciseEntry, StepsLog } from "@/lib/health";
 import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
+import { buildPracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import type { Book, ReadingSession } from "@/lib/reading";
 import type { DailyReflection } from "@/lib/reflections";
@@ -33,14 +34,15 @@ export function Analysis() {
   const { items: exercise } = useCollection<ExerciseEntry>("exercise_entries");
   const { items: steps } = useCollection<StepsLog>("steps_logs");
   const { items: reflections } = useCollection<DailyReflection>("reflections");
+  const practiceDays = useMemo(() => buildPracticeDays(entries, practices, exercise), [entries, practices, exercise]);
 
   const { stats, movements } = useMemo(() => {
-    const data: AnalysisData = { entries, practices, food, water, books, readingSessions, exercise, steps, reflections };
+    const data: AnalysisData = { entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, reflections };
     const { thisPeriod, lastPeriod } = periodDateRanges(period, today);
     const thisStats = computeDomainStats(thisPeriod, data);
     const lastStats = computeDomainStats(lastPeriod, data);
     return { stats: thisStats, movements: generateAnalysisMovements(thisStats, lastStats) };
-  }, [period, today, entries, practices, food, water, books, readingSessions, exercise, steps, reflections]);
+  }, [period, today, entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, reflections]);
 
   const { wasteNow, wastePrev } = useMemo(() => {
     const { thisPeriod, lastPeriod } = periodDateRanges(period, today);
@@ -96,7 +98,7 @@ export function Analysis() {
           <p className="mt-1 text-sm text-muted-foreground">Darker means more of that day&rsquo;s target got done &mdash; a plain streak shows solid once it happened at all.</p>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <PracticeHeatmapBoard practices={practices} entries={entries} />
+          <PracticeHeatmapBoard practices={practices} activity={practiceDays} />
         </CardContent>
       </Card>
 

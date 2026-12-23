@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import { formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
@@ -18,8 +19,8 @@ function Bar({ bar }: { bar: WeeklyBar }) {
   );
 }
 
-export function WeeklyReportCard({ practices, entries }: { practices: Practice[]; entries: TimeEntry[] }) {
-  const bars = practiceWeeklyBars(practices, entries);
+export function WeeklyReportCard({ practices, activity, entries }: { practices: Practice[]; activity: PracticeDays; entries: TimeEntry[] }) {
+  const bars = practiceWeeklyBars(practices, activity);
   const trend = weeklyMinutesTrend(entries);
   const trendDelta = trend.thisWeek - trend.lastWeek;
   const hasHistory = bars.some((b) => b.pct > 0) || trend.lastWeek > 0;

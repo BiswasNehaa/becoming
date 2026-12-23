@@ -1,7 +1,30 @@
 import { Pencil, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { ExerciseEntry } from "@/lib/health";
+import { formatRunPace, isRunActivity, type ExerciseEntry } from "@/lib/health";
+
+function RunSummary({ entry }: { entry: ExerciseEntry }) {
+  if (!entry.run || !isRunActivity(entry.activity)) return null;
+  const { distanceKm, effort, runIntervalMin, walkIntervalMin, repeats } = entry.run;
+  const pace = formatRunPace(entry.durationMin, distanceKm);
+  const stats = [
+    distanceKm === undefined ? null : `${distanceKm} km`,
+    pace,
+    effort === undefined ? null : `Effort ${effort}/10`,
+  ].filter(Boolean);
+  const intervals = [
+    runIntervalMin === undefined ? null : `${runIntervalMin} min run`,
+    walkIntervalMin === undefined ? null : `${walkIntervalMin} min walk`,
+    repeats === undefined ? null : `${repeats} ${repeats === 1 ? "repeat" : "repeats"}`,
+  ].filter(Boolean);
+
+  return (
+    <div className="space-y-0.5 text-xs text-muted-foreground">
+      {stats.length > 0 && <p>{stats.join(" · ")}</p>}
+      {intervals.length > 0 && <p>{intervals.join(" · ")}</p>}
+    </div>
+  );
+}
 
 export function ExerciseList({
   entries,
@@ -19,14 +42,13 @@ export function ExerciseList({
   return (
     <ul className="divide-y divide-line">
       {entries.map((entry) => (
-        <li key={entry.id} className="flex items-center gap-3 py-2.5">
+        <li key={entry.id} className="flex items-start gap-1 py-2.5 sm:gap-2">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{entry.activity}</p>
+            <p className="font-mono text-xs text-muted-foreground">{entry.durationMin}m · {Math.round(entry.caloriesBurned)} kcal</p>
+            <RunSummary entry={entry} />
             {entry.notes && <p className="truncate text-xs text-muted-foreground">{entry.notes}</p>}
           </div>
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">
-            {entry.durationMin}m · {Math.round(entry.caloriesBurned)} kcal
-          </span>
           <Button type="button" variant="ghost" size="icon" aria-label="Edit exercise" onClick={() => onEdit(entry)}>
             <Pencil className="size-3.5" />
           </Button>

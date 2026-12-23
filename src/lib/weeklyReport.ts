@@ -1,5 +1,6 @@
 import type { DailyReflection } from "@/lib/reflections";
 import type { FoodEntry } from "@/lib/nutrition";
+import type { PracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import { computeCategoryStreak, lastDateIds } from "@/lib/streaks";
 import type { TimeEntry } from "@/lib/types";
@@ -8,9 +9,9 @@ export type WeeklyBar = { id: string; label: string; pct: number; color: string 
 
 /** Each practice's "how many of the last 7 days" as a 0-100 bar — the same
  * number already shown on the Streaks card, just presented as a percent. */
-export function practiceWeeklyBars(practices: Practice[], entries: TimeEntry[]): WeeklyBar[] {
+export function practiceWeeklyBars(practices: Practice[], activity: PracticeDays): WeeklyBar[] {
   return practices.map((p) => {
-    const streak = computeCategoryStreak(p.id, entries);
+    const streak = computeCategoryStreak(p.id, activity);
     return { id: p.id, label: p.label, pct: Math.round((streak.last7Count / 7) * 100), color: p.color };
   });
 }
@@ -55,19 +56,15 @@ export function personalGrowthScore(practiceBars: WeeklyBar[], reflectionPct: nu
 
 export type PracticeMover = { id: string; label: string; color: string; thisWeekCount: number; lastWeekCount: number; deltaPct: number };
 
-function daysLoggedInRange(practiceId: string, entries: TimeEntry[], days: string[]): number {
-  const dates = new Set(entries.filter((e) => e.categoryId === practiceId).map((e) => e.date));
-  return days.filter((d) => dates.has(d)).length;
-}
-
 /** Each practice's this-week-vs-last-week day count, as the basis for a
  * real "X is up, Y is down" insight instead of a scripted one. */
-export function practiceWeekOverWeek(practices: Practice[], entries: TimeEntry[]): PracticeMover[] {
+export function practiceWeekOverWeek(practices: Practice[], activity: PracticeDays): PracticeMover[] {
   const thisWeek = lastDateIds(7);
   const lastWeek = lastDateIds(14).slice(0, 7);
   return practices.map((p) => {
-    const tw = daysLoggedInRange(p.id, entries, thisWeek);
-    const lw = daysLoggedInRange(p.id, entries, lastWeek);
+    const dates = activity.get(p.id);
+    const tw = thisWeek.filter((date) => dates?.has(date)).length;
+    const lw = lastWeek.filter((date) => dates?.has(date)).length;
     return { id: p.id, label: p.label, color: p.color, thisWeekCount: tw, lastWeekCount: lw, deltaPct: Math.round(((tw - lw) / 7) * 100) };
   });
 }
