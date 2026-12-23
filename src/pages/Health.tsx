@@ -18,7 +18,7 @@ import { formatDateId } from "@/lib/dates";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
-import { DEFAULT_HEALTH_TARGETS, DEFAULT_SLEEP_GOAL_HOURS, isRunActivity, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+import { currentTargets, DEFAULT_HEALTH_TARGETS, DEFAULT_SLEEP_GOAL_HOURS, isRunActivity, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog, updateTargets } from "@/lib/health";
 import type { TimeEntry } from "@/lib/types";
 
 function hasLoggedSuggestion(exercise: ExerciseEntry[], draft: ExerciseDraft) {
@@ -56,7 +56,7 @@ export function Health() {
     setFinishedSuggestionKey(location.key);
   }
 
-  const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] }), [targetDocs]);
+  const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...currentTargets(targetDocs) }), [targetDocs]);
   const dayExercise = useMemo(() => allExercise.filter((e) => e.date === viewDate), [allExercise, viewDate]);
   const caloriesBurned = useMemo(() => totalCaloriesBurned(dayExercise), [dayExercise]);
   const exerciseMinutes = useMemo(() => totalExerciseMinutes(dayExercise), [dayExercise]);
@@ -98,7 +98,7 @@ export function Health() {
 
   async function saveGoal(e: React.FormEvent) {
     e.preventDefault();
-    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)], { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
+    const saved = await saveGoalDraft(() => setTargetDocs((prev) => updateTargets(prev, { stepsGoal: Number(goalDraft) || targets.stepsGoal }), { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
     if (saved) setEditingGoal(false);
   }
 
@@ -106,9 +106,7 @@ export function Health() {
     e.preventDefault();
     const hours = Number(sleepGoalDraft);
     if (!Number.isFinite(hours) || hours <= 0 || hours > 16) return;
-    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [
-      { ...DEFAULT_HEALTH_TARGETS, ...prev[0], sleepGoalHours: hours }, ...prev.slice(1),
-    ], { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
+    const saved = await saveGoalDraft(() => setTargetDocs((prev) => updateTargets(prev, { sleepGoalHours: hours }), { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
     if (saved) setSleepGoalDraft(null);
   }
 
