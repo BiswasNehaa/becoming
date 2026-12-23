@@ -132,6 +132,50 @@ test("a failed calendar save keeps the dialog and its draft open", async () => {
   assert.equal(rows.get("calendar_events")?.[0].title, "Keep this event");
 });
 
+for (const theme of ["light", "dark"]) {
+  test(`body check-ins save, keep the draft on failure, edit, delete and show trends at 360px in ${theme}`, async () => {
+    const older = { id: "body-2026-12-10", date: "2026-12-10", weightKg: 62, waistCm: 74 };
+    const { page, rows, failedWrites } = await openApp({ body_logs: [older] });
+    await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+    await page.goto(`${base}/health`);
+    if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+    const card = page.locator("#body");
+    await card.getByText("It's been 14 days since your last check-in. Log one when it suits you.", { exact: true }).waitFor();
+    assert.equal(await card.getByLabel("Date", { exact: true }).inputValue(), "2026-12-24");
+
+    await card.getByRole("button", { name: "Save check-in", exact: true }).click();
+    await card.getByText("Enter a weight, a waist measurement, or both.", { exact: true }).waitFor();
+    await card.getByLabel("Weight (kg)", { exact: true }).fill("61.4");
+    await card.getByLabel("Waist (cm)", { exact: true }).fill("73");
+    failedWrites.add("body_logs");
+    await card.getByRole("button", { name: "Save check-in", exact: true }).click();
+    await page.getByText(/Couldn't save body logs/).waitFor();
+    assert.equal(await card.getByLabel("Weight (kg)", { exact: true }).inputValue(), "61.4");
+    failedWrites.delete("body_logs");
+    await card.getByRole("button", { name: "Save check-in", exact: true }).click();
+    await card.getByText("−0.6 kg since Dec 10", { exact: true }).waitFor();
+    await card.getByText("−1 cm since Dec 10", { exact: true }).waitFor();
+    assert.equal(await card.getByText(/since your last check-in/).count(), 0);
+    assert.deepEqual(rows.get("body_logs")?.find(({ id }) => id === "body-2026-12-24"), { id: "body-2026-12-24", date: "2026-12-24", weightKg: 61.4, waistCm: 73 });
+
+    const fits = await card.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth && el.scrollWidth <= el.clientWidth);
+    assert.equal(fits, true);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), theme === "dark");
+
+    await card.getByRole("button", { name: "Edit check-in", exact: true }).last().click();
+    assert.equal(await card.getByLabel("Weight (kg)", { exact: true }).inputValue(), "62");
+    await card.getByLabel("Date", { exact: true }).fill("2026-12-11");
+    await card.getByLabel("Waist (cm)", { exact: true }).fill("");
+    await card.getByRole("button", { name: "Save check-in changes", exact: true }).click();
+    await card.getByText("−0.6 kg since Dec 11", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("body_logs")?.map(({ id }) => id).sort(), ["body-2026-12-11", "body-2026-12-24"]);
+
+    await card.getByRole("button", { name: "Delete check-in", exact: true }).first().click();
+    await card.getByText("Logged Dec 11", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("body_logs")?.map(({ id }) => id), ["body-2026-12-11"]);
+  });
+}
+
 test("failed reminder markers are retried without another notification, including after reload", async () => {
   const { page, failedWrites, rows } = await openApp({ reminders: [{ id: "reminder", label: "Take a break", time: "00:00" }] });
   failedWrites.add("reminders");
