@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthGate } from "@/components/AuthGate";
+import { Account } from "@/pages/Account";
 import { Analysis } from "@/pages/Analysis";
 import { Calendar } from "@/pages/Calendar";
 import { Dashboard } from "@/pages/Dashboard";
@@ -29,6 +30,7 @@ function App() {
             <Route path="calendar" element={<Calendar />} />
             <Route path="reminders" element={<Reminders />} />
             <Route path="quick-log" element={<QuickLog />} />
+            <Route path="account" element={<Account />} />
           </Route>
         </Routes>
       </BrowserRouter>
