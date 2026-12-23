@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { makeId } from "@/lib/store";
 import type { Reminder } from "@/lib/reminders";
 
@@ -12,22 +13,14 @@ export function ReminderForm({
   onCancelEdit,
 }: {
   editingReminder: Reminder | null;
-  onSave: (reminder: Reminder) => void;
+  onSave: (reminder: Reminder) => Promise<boolean>;
   onCancelEdit: () => void;
 }) {
-  const [label, setLabel] = useState("");
-  const [time, setTime] = useState("20:00");
-  const [onlyIfNothingLogged, setOnlyIfNothingLogged] = useState(false);
+  const [label, setLabel] = useState(editingReminder?.label ?? "");
+  const [time, setTime] = useState(editingReminder?.time ?? "20:00");
+  const [onlyIfNothingLogged, setOnlyIfNothingLogged] = useState(!!editingReminder?.onlyIfNothingLogged);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (editingReminder) {
-      setLabel(editingReminder.label);
-      setTime(editingReminder.time);
-      setOnlyIfNothingLogged(!!editingReminder.onlyIfNothingLogged);
-      setError("");
-    }
-  }, [editingReminder]);
+  const { save, saving } = useSaveForm();
 
   function reset() {
     setLabel("");
@@ -36,25 +29,26 @@ export function ReminderForm({
     setError("");
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!label.trim()) {
       setError("Say what the reminder is for.");
       return;
     }
-    onSave({
+    setError("");
+    const saved = await save(() => onSave({
       id: editingReminder?.id ?? makeId(),
       label: label.trim(),
       time,
       onlyIfNothingLogged: onlyIfNothingLogged || undefined,
       lastNotifiedDate: editingReminder?.lastNotifiedDate,
-    });
-    if (!editingReminder) reset();
+    }));
+    if (saved && !editingReminder) reset();
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex min-w-40 flex-1 flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Reminder</label>
           <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Take medicine, call mom…" />
@@ -69,9 +63,9 @@ export function ReminderForm({
             <X className="size-4" />
           </Button>
         )}
-      </div>
+      </fieldset>
       <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <input type="checkbox" checked={onlyIfNothingLogged} onChange={(e) => setOnlyIfNothingLogged(e.target.checked)} className="size-3.5 rounded border-line" />
+        <input type="checkbox" disabled={saving} checked={onlyIfNothingLogged} onChange={(e) => setOnlyIfNothingLogged(e.target.checked)} className="size-3.5 rounded border-line" />
         Only notify if I haven&rsquo;t logged anything yet that day
       </label>
       {error && <p className="text-xs text-destructive">{error}</p>}

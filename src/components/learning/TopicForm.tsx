@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { makeId } from "@/lib/store";
 import { TOPIC_STATUSES, type LearningTopic, type TopicStatus } from "@/lib/learning";
 
@@ -18,28 +19,17 @@ export function TopicForm({
 }: {
   editingTopic: LearningTopic | null;
   existingGroups: string[];
-  onSave: (topic: LearningTopic) => void;
+  onSave: (topic: LearningTopic) => Promise<boolean>;
   onCancelEdit: () => void;
 }) {
-  const [group, setGroup] = useState("");
-  const [name, setName] = useState("");
-  const [status, setStatus] = useState<TopicStatus>("not-started");
-  const [targetHours, setTargetHours] = useState("");
-  const [hoursSpent, setHoursSpent] = useState("0");
-  const [resources, setResources] = useState("");
+  const [group, setGroup] = useState(editingTopic?.group ?? "");
+  const [name, setName] = useState(editingTopic?.name ?? "");
+  const [status, setStatus] = useState<TopicStatus>(editingTopic?.status ?? "not-started");
+  const [targetHours, setTargetHours] = useState(editingTopic?.targetHours ? String(Math.round(editingTopic.targetHours * 60)) : "");
+  const [hoursSpent, setHoursSpent] = useState(String(Math.round((editingTopic?.hoursSpent ?? 0) * 60)));
+  const [resources, setResources] = useState(editingTopic?.resources ?? "");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (editingTopic) {
-      setGroup(editingTopic.group);
-      setName(editingTopic.name);
-      setStatus(editingTopic.status);
-      setTargetHours(editingTopic.targetHours ? String(Math.round(editingTopic.targetHours * 60)) : "");
-      setHoursSpent(String(Math.round(editingTopic.hoursSpent * 60)));
-      setResources(editingTopic.resources ?? "");
-      setError("");
-    }
-  }, [editingTopic]);
+  const { save, saving } = useSaveForm();
 
   function reset() {
     setName("");
@@ -50,7 +40,7 @@ export function TopicForm({
     setError("");
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!group.trim()) {
       setError("Give the topic a group — your own, whatever you're organizing this under.");
@@ -60,7 +50,8 @@ export function TopicForm({
       setError("Give the topic a name.");
       return;
     }
-    onSave({
+    setError("");
+    const saved = await save(() => onSave({
       id: editingTopic?.id ?? makeId(),
       group: group.trim(),
       name: name.trim(),
@@ -68,8 +59,8 @@ export function TopicForm({
       hoursSpent: numberField(hoursSpent) / 60,
       targetHours: numberField(targetHours) / 60,
       resources: resources.trim() || undefined,
-    });
-    if (!editingTopic) reset();
+    }));
+    if (saved && !editingTopic) reset();
   }
 
   return (
@@ -79,7 +70,7 @@ export function TopicForm({
           <option key={g} value={g} />
         ))}
       </datalist>
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Group</label>
           <Input list={GROUP_DATALIST_ID} value={group} onChange={(e) => setGroup(e.target.value)} placeholder="e.g. Foundations" className="w-36" />
@@ -121,7 +112,7 @@ export function TopicForm({
             <X className="size-4" />
           </Button>
         )}
-      </div>
+      </fieldset>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { usePendingReadingSessions } from "@/hooks/usePendingReadingSessions";
 import { applyCollectionChanges, type WithId } from "@/lib/collectionChanges";
 import { buildChatPrompt, buildQuickLogPlan, type QuickLogPlan } from "@/lib/quickLog";
 import { DEFAULT_TARGETS, type FoodEntry, type NutritionTargets, type WaterEntry } from "@/lib/nutrition";
@@ -30,6 +31,7 @@ export function QuickLog() {
   const water = useCollection<WaterEntry>("water_entries");
   const todos = useCollection<TodoItem>("todos");
   const sessions = useCollection<ReadingSession>("reading_sessions");
+  const { keepPending, clearPending } = usePendingReadingSessions();
   const collections = [practices, books, entries, targetDocs, food, steps, exercise, water, todos, sessions];
   const ready = collections.every((collection) => collection.ready);
 
@@ -76,7 +78,13 @@ export function QuickLog() {
         }),
       );
       writes.push(Promise.resolve(booksSaved));
-      if (booksSaved && plan.sessions.length) writes.push(sessions.setItems(merge(plan.sessions)));
+      if (booksSaved && plan.sessions.length) {
+        keepPending(plan.sessions);
+        writes.push(sessions.setItems(merge(plan.sessions)).then((sessionsSaved) => {
+          if (sessionsSaved) clearPending(plan.sessions);
+          return sessionsSaved;
+        }));
+      }
     }
     const results = await Promise.all(writes);
     setSaving(false);
@@ -119,7 +127,7 @@ export function QuickLog() {
             Preview
           </Button>
           {saved && <p className="text-sm text-sage">Saved. It&rsquo;s in your timeline, streaks and reviews now.</p>}
-          {saveFailed && <p role="alert" className="text-sm text-destructive">Some items may have saved. Retry this preview to finish without adding duplicates.</p>}
+          {saveFailed && <p role="alert" className="text-sm text-destructive">Some items may have saved. Retry to finish without adding duplicates, or discard this preview. Already saved items will stay in your log.</p>}
 
           {plan && (
             <div className="space-y-3 rounded-2xl bg-accent/30 p-4">
@@ -145,9 +153,18 @@ export function QuickLog() {
                 </ul>
               )}
               {plan.errors.length === 0 && (
-                <Button type="button" onClick={save} disabled={!ready || saving}>
-                  {saving ? "Saving…" : saveFailed ? "Retry save" : `Save ${plan.summary.length} item${plan.summary.length === 1 ? "" : "s"}`}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" onClick={save} disabled={!ready || saving}>
+                    {saving ? "Saving…" : saveFailed ? "Retry save" : `Save ${plan.summary.length} item${plan.summary.length === 1 ? "" : "s"}`}
+                  </Button>
+                  {saveFailed && (
+                    <Button type="button" variant="outline" disabled={saving} onClick={() => {
+                      setPlan(null);
+                      setText("");
+                      setSaveFailed(false);
+                    }}>Discard</Button>
+                  )}
+                </div>
               )}
             </div>
           )}

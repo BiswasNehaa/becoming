@@ -29,8 +29,19 @@ test("4 AM splits a block for display and totals without changing the stored row
   assert.equal(unaccountedMinutes([previous, { ...previous, id: "overlap", startMin: 1640 }]), 1380);
   assert.equal(stored.startMin, 180);
   assert.equal(stored.date, "2026-12-24");
-  assert.equal(calendarDateForBlock("2026-12-23", 60), "2026-12-24");
-  assert.equal(calendarDateForBlock("2026-12-23", 240), "2026-12-23");
+});
+
+test("new early blocks move to the next date only if they end by 4 AM", () => {
+  assert.equal(calendarDateForBlock("2026-12-23", 60, 239), "2026-12-24");
+  assert.equal(calendarDateForBlock("2026-12-23", 60, 240), "2026-12-24");
+  assert.equal(calendarDateForBlock("2026-12-23", 180, 241), "2026-12-23");
+  assert.equal(calendarDateForBlock("2026-12-23", 180, 600), "2026-12-23");
+  assert.equal(calendarDateForBlock("2026-12-23", 240, 300), "2026-12-23");
+});
+
+test("editing a block keeps its calendar date from either side of 4 AM", () => {
+  assert.equal(calendarDateForBlock("2026-12-23", 180, 600, "2026-12-24"), "2026-12-24");
+  assert.equal(calendarDateForBlock("2026-12-24", 180, 240, "2026-12-24"), "2026-12-24");
 });
 
 test("midnight splits storage while both parts stay in the same tracking day", () => {

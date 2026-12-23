@@ -3,11 +3,13 @@ import { Pencil } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import type { NutritionTargets } from "@/lib/nutrition";
 
-export function TargetsEditor({ targets, onSave }: { targets: NutritionTargets; onSave: (t: NutritionTargets) => void }) {
+export function TargetsEditor({ targets, onSave }: { targets: NutritionTargets; onSave: (t: NutritionTargets) => Promise<boolean> }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(targets);
+  const { save, saving } = useSaveForm();
 
   if (!editing) {
     return (
@@ -20,10 +22,9 @@ export function TargetsEditor({ targets, onSave }: { targets: NutritionTargets; 
   return (
     <form
       className="flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(draft);
-        setEditing(false);
+        if (await save(() => onSave(draft))) setEditing(false);
       }}
     >
       {(
@@ -40,6 +41,7 @@ export function TargetsEditor({ targets, onSave }: { targets: NutritionTargets; 
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</label>
           <Input
             type="number"
+            disabled={saving}
             min="0"
             step="any"
             inputMode="decimal"
@@ -49,10 +51,10 @@ export function TargetsEditor({ targets, onSave }: { targets: NutritionTargets; 
           />
         </div>
       ))}
-      <Button type="submit" size="sm">
+      <Button type="submit" size="sm" disabled={saving}>
         Save
       </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+      <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>
         Cancel
       </Button>
     </form>

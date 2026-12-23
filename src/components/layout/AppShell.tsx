@@ -11,9 +11,10 @@ import { CollectionLoadErrors, useCollection } from "@/lib/store";
 
 export type RemindersContext = {
   reminders: Reminder[];
-  setReminders: (updater: (prev: Reminder[]) => Reminder[]) => void;
+  setReminders: (updater: (prev: Reminder[]) => Reminder[]) => Promise<boolean>;
   remindersSyncError: string | null;
   remindersLoading: boolean;
+  remindersReady: boolean;
 };
 
 export function AppShell() {
@@ -39,7 +40,7 @@ function AppLayout({ loadError }: { loadError: string }) {
   // edits — two separate useCollection("reminders") calls would each keep
   // their own copy, and an edit on the page would never reach the checker
   // until a full reload.
-  const { items: reminders, setItems: setReminders, loading: remindersLoading, syncError: remindersSyncError } = useCollection<Reminder>("reminders");
+  const { items: reminders, setItems: setReminders, loading: remindersLoading, ready: remindersReady, syncError: remindersSyncError } = useCollection<Reminder>("reminders");
   const reminderCheckError = useReminderNotifications(reminders, setReminders);
 
   return (
@@ -50,7 +51,7 @@ function AppLayout({ loadError }: { loadError: string }) {
           <Header />
           {loadError && <div className="mb-4"><SyncErrorBanner error={`${loadError} Reload to try again.`} /></div>}
           {reminderCheckError && <div className="mb-4"><SyncErrorBanner error={reminderCheckError} /></div>}
-          <Outlet context={{ reminders, setReminders, remindersSyncError, remindersLoading } satisfies RemindersContext} />
+          <Outlet context={{ reminders, setReminders, remindersSyncError, remindersLoading, remindersReady } satisfies RemindersContext} />
         </main>
       </div>
       <MobileNav />

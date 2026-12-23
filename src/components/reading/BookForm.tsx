@@ -1,37 +1,29 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StarRating } from "@/components/reading/StarRating";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { makeId } from "@/lib/store";
 import { BOOK_STATUSES, type Book, type BookStatus } from "@/lib/reading";
 
 const numberField = (v: string) => (v.trim() === "" ? 0 : Number(v));
 
-export function BookForm({ editingBook, onSave, onCancelEdit }: { editingBook: Book | null; onSave: (book: Book) => void; onCancelEdit: () => void }) {
-  const [title, setTitle] = useState("");
-  const [author, setAuthor] = useState("");
-  const [pages, setPages] = useState("");
-  const [currentPage, setCurrentPage] = useState("");
-  const [status, setStatus] = useState<BookStatus>("want");
-  const [rating, setRating] = useState(0);
+export function BookForm({ editingBook, onSave, onCancelEdit }: { editingBook: Book | null; onSave: (book: Book) => Promise<boolean>; onCancelEdit: () => void }) {
+  const [title, setTitle] = useState(editingBook?.title ?? "");
+  const [author, setAuthor] = useState(editingBook?.author ?? "");
+  const [pages, setPages] = useState(String(editingBook?.pages ?? ""));
+  const [currentPage, setCurrentPage] = useState(String(editingBook?.currentPage ?? ""));
+  const [status, setStatus] = useState<BookStatus>(editingBook?.status ?? "want");
+  const [rating, setRating] = useState(editingBook?.rating ?? 0);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (editingBook) {
-      setTitle(editingBook.title);
-      setAuthor(editingBook.author);
-      setPages(String(editingBook.pages));
-      setCurrentPage(String(editingBook.currentPage));
-      setStatus(editingBook.status);
-      setRating(editingBook.rating);
-      setError("");
-    }
-  }, [editingBook]);
+  const draftId = useRef<string | null>(null);
+  const { save, saving } = useSaveForm();
 
   function reset() {
+    draftId.current = null;
     setTitle("");
     setAuthor("");
     setPages("");
@@ -41,27 +33,28 @@ export function BookForm({ editingBook, onSave, onCancelEdit }: { editingBook: B
     setError("");
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
       setError("Give the book a title.");
       return;
     }
-    onSave({
-      id: editingBook?.id ?? makeId(),
+    setError("");
+    const saved = await save(() => onSave({
+      id: editingBook?.id ?? (draftId.current ??= makeId()),
       title: title.trim(),
       author: author.trim(),
       pages: numberField(pages),
       currentPage: numberField(currentPage),
       status,
       rating,
-    });
-    if (!editingBook) reset();
+    }));
+    if (saved && !editingBook) reset();
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex min-w-40 flex-1 flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Title</label>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The Creative Act" />
@@ -107,7 +100,7 @@ export function BookForm({ editingBook, onSave, onCancelEdit }: { editingBook: B
             <X className="size-4" />
           </Button>
         )}
-      </div>
+      </fieldset>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );

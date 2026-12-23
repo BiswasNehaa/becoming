@@ -4,6 +4,7 @@ import { Calendar, Check, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { useTodayId } from "@/hooks/useTodayId";
 import type { CalendarEvent } from "@/lib/calendarEvents";
 import { dayIdAt } from "@/lib/dates";
@@ -22,6 +23,7 @@ export function TodoList() {
   const { items: events } = useCollection<CalendarEvent>("calendar_events");
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
+  const { save, saving } = useSaveForm();
 
   const today = useTodayId();
   const open = sortByPriority(items.filter((t) => !t.done));
@@ -33,7 +35,7 @@ export function TodoList() {
     e.preventDefault();
     if (!text.trim()) return;
     const next: TodoItem = { id: makeId(), text: text.trim(), done: false, createdDate: todayId(), priority };
-    if (!await setItems((prev) => [...prev, next])) return;
+    if (!await save(() => setItems((prev) => [...prev, next]))) return;
     setText("");
     setPriority(undefined);
   }
@@ -58,7 +60,7 @@ export function TodoList() {
       <SyncErrorBanner error={syncError} />
 
       <form onSubmit={addTodo} className="mb-3 flex gap-2">
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add something for today…" className="flex-1" />
+        <Input value={text} onChange={(e) => setText(e.target.value)} disabled={saving} placeholder="Add something for today…" className="flex-1" />
         <div className="flex shrink-0 items-center gap-1 rounded-md border border-input px-1.5">
           {PRIORITIES.map((p) => (
             <button
@@ -66,6 +68,7 @@ export function TodoList() {
               type="button"
               aria-label={`${p.label} priority`}
               aria-pressed={priority === p.id}
+              disabled={saving}
               onClick={() => setPriority((cur) => (cur === p.id ? undefined : p.id))}
               className="grid size-6 place-items-center"
             >
@@ -81,7 +84,7 @@ export function TodoList() {
             </button>
           ))}
         </div>
-        <Button type="submit" size="icon" aria-label="Add to-do" disabled={!ready}>
+        <Button type="submit" size="icon" aria-label="Add to-do" disabled={!ready || saving}>
           <Plus className="size-4" />
         </Button>
       </form>

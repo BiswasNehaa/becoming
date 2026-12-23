@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSaveForm } from "@/hooks/useSaveForm";
 import { makeId } from "@/lib/store";
 import { MEAL_TYPES, type FoodEntry, type MealType } from "@/lib/nutrition";
 
@@ -17,30 +18,18 @@ export function FoodEntryForm({
 }: {
   date: string;
   editingEntry: FoodEntry | null;
-  onSave: (entry: FoodEntry) => void;
+  onSave: (entry: FoodEntry) => Promise<boolean>;
   onCancelEdit: () => void;
 }) {
-  const [mealType, setMealType] = useState<MealType>("breakfast");
-  const [name, setName] = useState("");
-  const [calories, setCalories] = useState("");
-  const [proteinG, setProteinG] = useState("");
-  const [carbsG, setCarbsG] = useState("");
-  const [fatG, setFatG] = useState("");
-  const [fiberG, setFiberG] = useState("");
+  const [mealType, setMealType] = useState<MealType>(editingEntry?.mealType ?? "breakfast");
+  const [name, setName] = useState(editingEntry?.name ?? "");
+  const [calories, setCalories] = useState(String(editingEntry?.calories ?? ""));
+  const [proteinG, setProteinG] = useState(String(editingEntry?.proteinG ?? ""));
+  const [carbsG, setCarbsG] = useState(String(editingEntry?.carbsG ?? ""));
+  const [fatG, setFatG] = useState(String(editingEntry?.fatG ?? ""));
+  const [fiberG, setFiberG] = useState(String(editingEntry?.fiberG ?? ""));
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (editingEntry) {
-      setMealType(editingEntry.mealType);
-      setName(editingEntry.name);
-      setCalories(String(editingEntry.calories));
-      setProteinG(String(editingEntry.proteinG));
-      setCarbsG(String(editingEntry.carbsG));
-      setFatG(String(editingEntry.fatG));
-      setFiberG(String(editingEntry.fiberG));
-      setError("");
-    }
-  }, [editingEntry]);
+  const { save, saving } = useSaveForm();
 
   function reset() {
     setName("");
@@ -52,15 +41,16 @@ export function FoodEntryForm({
     setError("");
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
       setError("Give the food a name.");
       return;
     }
-    onSave({
+    setError("");
+    const saved = await save(() => onSave({
       id: editingEntry?.id ?? makeId(),
-      date,
+      date: editingEntry?.date ?? date,
       mealType,
       name: name.trim(),
       calories: numberField(calories),
@@ -68,13 +58,13 @@ export function FoodEntryForm({
       carbsG: numberField(carbsG),
       fatG: numberField(fatG),
       fiberG: numberField(fiberG),
-    });
-    if (!editingEntry) reset();
+    }));
+    if (saved && !editingEntry) reset();
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
+      <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Meal</label>
           <Select value={mealType} onValueChange={(v) => setMealType(v as MealType)}>
@@ -120,7 +110,7 @@ export function FoodEntryForm({
             <X className="size-4" />
           </Button>
         )}
-      </div>
+      </fieldset>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );

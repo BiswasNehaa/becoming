@@ -15,7 +15,7 @@ import type { TimeEntry } from "@/lib/types";
 
 export function Learning() {
   const today = useTodayId();
-  const { items: topics, setItems: setTopics, loading, syncError } = useCollection<LearningTopic>("learning_topics");
+  const { items: topics, setItems: setTopics, loading, ready, syncError } = useCollection<LearningTopic>("learning_topics");
   const { items: storedEntries } = useCollection<TimeEntry>("time_entries");
   const timeEntries = useMemo(() => entriesByTrackingDay(storedEntries), [storedEntries]);
   const { items: practices } = useCollection<Practice>("practices");
@@ -30,17 +30,19 @@ export function Learning() {
       .reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
   }, [learningIds, timeEntries, today]);
 
-  function saveTopic(topic: LearningTopic) {
-    setTopics((prev) => {
+  async function saveTopic(topic: LearningTopic) {
+    const saved = await setTopics((prev) => {
       const exists = prev.some((t) => t.id === topic.id);
       return exists ? prev.map((t) => (t.id === topic.id ? topic : t)) : [...prev, topic];
     });
-    setEditingTopic(null);
+    if (saved) setEditingTopic((current) => current?.id === topic.id ? null : current);
+    return saved;
   }
 
-  function deleteTopic(id: string) {
-    setTopics((prev) => prev.filter((t) => t.id !== id));
-    if (editingTopic?.id === id) setEditingTopic(null);
+  async function deleteTopic(id: string) {
+    if (await setTopics((prev) => prev.filter((t) => t.id !== id))) {
+      setEditingTopic((current) => current?.id === id ? null : current);
+    }
   }
 
   return (
@@ -70,7 +72,7 @@ export function Learning() {
           <CardTitle className="font-display text-lg font-semibold">{editingTopic ? "Edit topic" : "Add a topic"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <TopicForm editingTopic={editingTopic} existingGroups={uniqueGroups(topics)} onSave={saveTopic} onCancelEdit={() => setEditingTopic(null)} />
+          {ready && <TopicForm key={editingTopic?.id ?? "new"} editingTopic={editingTopic} existingGroups={uniqueGroups(topics)} onSave={saveTopic} onCancelEdit={() => setEditingTopic(null)} />}
         </CardContent>
       </Card>
 

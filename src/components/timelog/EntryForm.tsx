@@ -55,6 +55,11 @@ export function EntryForm({
   const defaultStart = editingEntry?.startMin ?? nextStartMinutes(dayEntries);
   const start = startDraft ?? minutesToTimeString(defaultStart);
   const end = endDraft ?? minutesToTimeString(editingEntry?.endMin ?? Math.min(defaultStart + 60, MINUTES_IN_DAY + DAY_START_MIN));
+  const startMin = timeStringToMinutes(start);
+  const clockEnd = timeStringToMinutes(end);
+  const existingFullDay = editingEntry?.endMin === MINUTES_IN_DAY && startMin === 0 && clockEnd === 0;
+  const endMin = existingFullDay || clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd;
+  const calendarDate = calendarDateForBlock(date, startMin, endMin, editingEntry?.date);
 
   const fixedIds = new Set(CATEGORIES.map((c) => c.id));
   const lifeCategories = categories.filter((c) => fixedIds.has(c.id));
@@ -93,9 +98,6 @@ export function EntryForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (disabled || saving) return;
-    const startMin = timeStringToMinutes(start);
-    const clockEnd = timeStringToMinutes(end);
-    const existingFullDay = editingEntry?.endMin === MINUTES_IN_DAY && startMin === 0 && clockEnd === 0;
     if (!Number.isFinite(startMin) || !Number.isFinite(clockEnd) || (clockEnd === startMin && !existingFullDay)) {
       setError("Enter two different times.");
       return;
@@ -107,9 +109,9 @@ export function EntryForm({
     const blocks = splitCalendarBlock({
       ...editingEntry,
       id: editingEntry?.id ?? (draftIds.current.first ??= makeId()),
-      date: calendarDateForBlock(date, startMin),
+      date: calendarDate,
       startMin,
-      endMin: existingFullDay || clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd,
+      endMin,
       categoryId,
       note: note.trim() || undefined,
     }, () => draftIds.current.second ??= makeId());
@@ -225,7 +227,7 @@ export function EntryForm({
       </div>
       {start && (
         <p className="text-xs text-muted-foreground">
-          Starts {formatDateId(calendarDateForBlock(date, timeStringToMinutes(start)), { month: "short", day: "numeric" })} · Kolkata time.
+          Starts {formatDateId(calendarDate, { month: "short", day: "numeric" })} · Kolkata time.
           {end && timeStringToMinutes(end) < timeStringToMinutes(start) && " Ends after midnight."}
         </p>
       )}
