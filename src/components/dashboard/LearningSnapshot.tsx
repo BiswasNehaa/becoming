@@ -2,6 +2,7 @@ import { BrainCircuit } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Card } from "@/components/ui/card";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import { computeGroupStreak } from "@/lib/streaks";
 import { todayId, useCollection } from "@/lib/store";
@@ -18,7 +19,8 @@ export function LearningSnapshot() {
   const monthMinutes = timeEntries
     .filter((e) => learningIds.includes(e.categoryId) && e.date.startsWith(monthPrefix))
     .reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
-  const streak = computeGroupStreak(learningIds, timeEntries);
+  const { protectedDays } = useCycleRestDays();
+  const streak = computeGroupStreak(learningIds, timeEntries, protectedDays);
 
   return (
     <Link to="/learning">
