@@ -50,7 +50,7 @@ export function Dashboard() {
   const { practices, addPractice, removePractice, updatePractice, ready: practicesReady, syncError: practicesSyncError } = usePractices();
   const { items: food, ready: foodReady } = useCollection<FoodEntry>("food_entries");
   const { items: nutritionTargetDocs, ready: targetsReady } = useCollection<NutritionTargets>("nutrition_targets");
-  const { items: exercise, ready: exerciseReady } = useCollection<ExerciseEntry>("exercise_entries");
+  const { items: exercise, ready: exerciseReady, refresh: refreshExercise } = useCollection<ExerciseEntry>("exercise_entries");
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
 
   const nutritionTargets = { ...DEFAULT_TARGETS, ...nutritionTargetDocs[0] };
@@ -106,7 +106,7 @@ export function Dashboard() {
 
       <SyncErrorBanner error={entriesSyncError ?? practicesSyncError} />
 
-      <RunningPlanCard date={today} exercise={exercise} exerciseReady={exerciseReady} />
+      <RunningPlanCard date={today} exercise={exercise} exerciseReady={exerciseReady} refreshExercise={refreshExercise} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">

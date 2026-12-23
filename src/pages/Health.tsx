@@ -17,7 +17,11 @@ import { formatDateId } from "@/lib/dates";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
-import { DEFAULT_HEALTH_TARGETS, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+import { DEFAULT_HEALTH_TARGETS, isRunActivity, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+
+function hasLoggedSuggestion(exercise: ExerciseEntry[], draft: ExerciseDraft) {
+  return exercise.some((entry) => entry.id === draft.id || (entry.date === draft.date && isRunActivity(entry.activity)));
+}
 
 export function Health() {
   const location = useLocation();
@@ -34,7 +38,7 @@ export function Health() {
   const exerciseCard = useRef<HTMLDivElement>(null);
   const [finishedSuggestionKey, setFinishedSuggestionKey] = useState<string | null>(null);
   const plannedRun = !editingEntry && exerciseReady && suggestedRun?.id && finishedSuggestionKey !== location.key
-    && !allExercise.some((entry) => entry.id === suggestedRun.id) ? suggestedRun : undefined;
+    && !hasLoggedSuggestion(allExercise, suggestedRun) ? suggestedRun : undefined;
 
   useEffect(() => {
     if (plannedRun && exerciseReady) exerciseCard.current?.scrollIntoView({ block: "start" });
@@ -68,8 +72,8 @@ export function Health() {
 
   async function saveEntry(entry: ExerciseEntry) {
     const saved = await setAllExercise((prev) => {
+      if (plannedRun && hasLoggedSuggestion(prev, plannedRun)) return prev;
       const exists = prev.some((e) => e.id === entry.id);
-      if (plannedRun && exists) return prev;
       return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
     }, plannedRun ? { ifUnchanged: entry.id } : undefined);
     if (saved) {

@@ -410,6 +410,52 @@ test("saving a planned run in the background leaves the user on the new page", a
   }
 });
 
+test("two planned-run forms save only one workout for the tracking date", async () => {
+  const { page, context, rows, writes } = await openApp();
+  const second = await context.newPage();
+  for (const tab of [page, second]) {
+    await tab.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
+    await tab.goto(base);
+    await tab.getByRole("button", { name: "Mark done", exact: true }).click();
+    await tab.getByText("Log planned run", { exact: true }).waitFor();
+  }
+  const responses = [page, second].map((tab) => patchResponse(tab, "exercise_entries"));
+  await Promise.all([page, second].map((tab) => tab.getByRole("button", { name: "Add exercise", exact: true }).click()));
+  assert.deepEqual((await Promise.all(responses)).map((response) => response.status()).sort(), [200, 409]);
+  for (const tab of [page, second]) await tab.getByText("Log exercise", { exact: true }).waitFor();
+  assert.equal(rows.get("exercise_entries")?.length, 1);
+  assert.equal(rows.get("exercise_entries")?.[0].date, "2026-12-25");
+  assert.equal(writes.filter(({ collection }) => collection === "exercise_entries").length, 2);
+});
+
+test("undo checks for activity logged from another tab before saving", async () => {
+  const { page, context, rows, writes } = await openApp({
+    running_plan: [{ id: "default", startDate: "2026-12-24", repeatedWeeks: [1] }],
+  });
+  const time = new Date("2026-12-30T12:00:00+05:30");
+  await page.clock.setFixedTime(time);
+  await page.goto(base);
+  const undo = page.getByRole("button", { name: "Undo repeat", exact: true });
+  await undo.waitFor();
+
+  const second = await context.newPage();
+  await second.clock.setFixedTime(time);
+  await second.goto(`${base}/health`);
+  await second.getByRole("button", { name: "Next day", exact: true }).click();
+  await second.getByLabel("Activity", { exact: true }).fill("Run");
+  await second.getByLabel("Total minutes", { exact: true }).fill("28");
+  const saved = patchResponse(second, "exercise_entries");
+  await second.getByRole("button", { name: "Add exercise", exact: true }).click();
+  assert((await saved).ok());
+  assert.equal(rows.get("exercise_entries")?.[0].date, "2026-12-31");
+
+  await undo.click();
+  await page.getByText(/The exercise log changed/).waitFor();
+  await undo.waitFor({ state: "hidden" });
+  assert.deepEqual(rows.get("running_plan")?.[0].repeatedWeeks, [1]);
+  assert(!writes.some(({ collection }) => collection === "running_plan"));
+});
+
 test("Health rolls over at 4 AM while an open planned run keeps its original tracking date", async () => {
   const { page, rows } = await openApp();
   await page.clock.install({ time: new Date("2026-12-26T03:59:00+05:30") });

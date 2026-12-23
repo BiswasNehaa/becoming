@@ -7,16 +7,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useSaveForm } from "@/hooks/useSaveForm";
-import { applyCollectionChanges } from "@/lib/collectionChanges";
+import { applyCollectionChanges, matchesExpectedRecord } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
 import { isRunActivity, type ExerciseDraft, type ExerciseEntry } from "@/lib/health";
 import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, latestPlanStartDate, PLAN_WEEKS, planForDate, repeatRunningPlanWeek, undoRunningPlanRepeat, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
-import { makeId, useCollection } from "@/lib/store";
+import { useCollection } from "@/lib/store";
 
-export function RunningPlanCard({ date, exercise, exerciseReady }: { date: string; exercise: ExerciseEntry[]; exerciseReady: boolean }) {
+export function RunningPlanCard({ date, exercise, exerciseReady, refreshExercise }: {
+  date: string;
+  exercise: ExerciseEntry[];
+  exerciseReady: boolean;
+  refreshExercise: () => Promise<ExerciseEntry[] | null>;
+}) {
   const { items, setItems, ready, loading, syncError } = useCollection<RunningPlan>("running_plan");
   const [startDraft, setStartDraft] = useState<string | null>(null);
   const [dateError, setDateError] = useState(false);
+  const [undoMessage, setUndoMessage] = useState<string | null>(null);
   const dateFieldId = useId();
   const { save, saving } = useSaveForm();
   const navigate = useNavigate();
@@ -25,24 +31,41 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
   const scheduled = ready ? planForDate(plan, date) : null;
   const activeDay = scheduled && "week" in scheduled ? scheduled : null;
   const runLogged = exercise.some((entry) => entry.date === date && isRunActivity(entry.activity));
-  const canUndo = ready && exerciseReady && undoRunningPlanRepeat(plan, date, exercise) !== plan;
+  const proposedUndo = ready && exerciseReady ? undoRunningPlanRepeat(plan, date, exercise) : plan;
   const canRepeat = (activeDay || scheduled?.type === "complete") && repeatRunningPlanWeek(plan, date) !== plan;
 
   function openRun() {
     if (scheduled?.type !== "run" || !exerciseReady || runLogged) return;
     const plannedRun: ExerciseDraft = {
-      id: makeId(), date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
+      id: `planned-run:${date}`, date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
     };
     void navigate("/health", { state: { plannedRun } });
   }
 
   function savePlan(update: (current: RunningPlan) => RunningPlan) {
     if (!ready) return Promise.resolve(false);
-    return save(() => setItems((previous) => {
+    return setItems((previous) => {
       const current = previous.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
       const updated = update(current);
       return updated === current ? previous : applyCollectionChanges(previous, { upserts: [updated], removedIds: [] });
-    }, { ifUnchanged: DEFAULT_RUNNING_PLAN.id }));
+    }, { ifUnchanged: DEFAULT_RUNNING_PLAN.id });
+  }
+
+  function undoRepeat() {
+    return save(async () => {
+      setUndoMessage(null);
+      const latest = await refreshExercise();
+      if (!latest) {
+        setUndoMessage("Couldn't check the exercise log. The repeat was kept.");
+        return false;
+      }
+      const checkedUndo = undoRunningPlanRepeat(plan, date, latest);
+      if (!matchesExpectedRecord([checkedUndo], plan.id, proposedUndo)) {
+        setUndoMessage("The exercise log changed. Review the updated plan before undoing a repeat.");
+        return false;
+      }
+      return savePlan((current) => undoRunningPlanRepeat(current, date, latest));
+    });
   }
 
   return (
@@ -53,6 +76,7 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
       </CardHeader>
       <CardContent className="space-y-4 p-0">
         <SyncErrorBanner error={syncError} />
+        {undoMessage && <p role="status" className="text-sm text-muted-foreground">{undoMessage}</p>}
         {loading && <p className="text-sm text-muted-foreground">Loading running plan…</p>}
         {scheduled?.type === "invalid-start" && <p className="text-sm text-muted-foreground">The saved start date is unsupported. Edit the start date to resume the plan.</p>}
         {scheduled?.type === "before-start" && (
@@ -94,12 +118,15 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
                 </Button>
               )}
               {canRepeat && (
-                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => savePlan((current) => repeatRunningPlanWeek(current, date))}>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => {
+                  setUndoMessage(null);
+                  return save(() => savePlan((current) => repeatRunningPlanWeek(current, date)));
+                }}>
                   {activeDay ? "Repeat this week" : "Repeat last week"}
                 </Button>
               )}
-              {canUndo && (
-                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => savePlan((current) => undoRunningPlanRepeat(current, date, exercise))}>
+              {proposedUndo !== plan && (
+                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={undoRepeat}>
                   Undo repeat
                 </Button>
               )}
@@ -111,7 +138,8 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
                   setDateError(true);
                   return;
                 }
-                if (await savePlan((current) => ({ ...current, startDate: startDraft }))) setStartDraft(null);
+                setUndoMessage(null);
+                if (await save(() => savePlan((current) => ({ ...current, startDate: startDraft })))) setStartDraft(null);
               }}>
                 <div className="flex flex-col gap-1">
                   <label htmlFor={dateFieldId} className="text-xs text-muted-foreground">Start date</label>

@@ -150,10 +150,12 @@ export function useCollection<T extends WithId>(collection: string) {
         setLoaded(snapshot.current);
         setLoadError(null);
         setSyncError(null);
+        return snapshot.current.items;
       } catch (err) {
         snapshot.current = null;
         setLoaded(null);
         setLoadError(`Couldn't load ${collection.replaceAll("_", " ")}. ${errorDetail(err)}`);
+        return null;
       } finally {
         if (queue.current === task) {
           refreshing.current = false;
