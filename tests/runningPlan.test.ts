@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { shiftDate, todayId } from "../src/lib/dates";
 import type { ExerciseEntry } from "../src/lib/health";
-import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, planForDate, repeatRunningPlanWeek, undoRunningPlanRepeat } from "../src/lib/runningPlan";
+import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, latestPlanStartDate, planForDate, repeatRunningPlanWeek, undoRunningPlanRepeat } from "../src/lib/runningPlan";
 
 const start = DEFAULT_RUNNING_PLAN.startDate;
 const lookup = (offset: number, repeatedWeeks: number[] = []) =>
@@ -43,11 +43,24 @@ test("the day before the plan and the day after the last rest day are out of the
 });
 
 test("unsupported saved dates do not crash the dashboard's schedule lookup", () => {
-  for (const date of ["10000-01-01", "2026-02-30", "2026-13-01", "0000-01-01"]) {
+  for (const date of ["9999-12-31", "10000-01-01", "2026-02-30", "2026-13-01", "0000-01-01"]) {
     assert(!isPlanStartDate(date));
     assert.deepEqual(planForDate({ ...DEFAULT_RUNNING_PLAN, startDate: date }, start), { type: "invalid-start" });
   }
   assert(isPlanStartDate("2028-02-29"));
+});
+
+test("the date limit leaves room for existing repeats and rejects new repeats that would overflow", () => {
+  const plan = { ...DEFAULT_RUNNING_PLAN, repeatedWeeks: [1], finalWeekStarts: ["9999-12-24"] };
+  const latest = latestPlanStartDate(plan);
+  const atLimit = { ...plan, startDate: latest };
+  const beyondLimit = { ...plan, startDate: shiftDate(latest, 1) };
+  assert.equal(planForDate(atLimit, "9999-12-30").type, "rest");
+  assert.equal(planForDate(atLimit, "9999-12-31").type, "complete");
+  assert.equal(planForDate(beyondLimit, start).type, "invalid-start");
+  assert.strictEqual(undoRunningPlanRepeat(beyondLimit, start, []), beyondLimit);
+  assert.strictEqual(repeatRunningPlanWeek(atLimit, latest), atLimit);
+  assert.strictEqual(repeatRunningPlanWeek(atLimit, "9999-12-31"), atLimit);
 });
 
 test("repeating the same week once and twice shifts later weeks; removing the last repeat undoes it", () => {
@@ -83,6 +96,27 @@ test("undo removes an unused repeat without moving a repeat that has started or 
     exercise("used-first", firstRepeat, "Walk"),
     exercise("used-second", secondRepeat),
   ]), plan);
+});
+
+test("undo keeps earlier repeats when removing them would shift a later logged week", () => {
+  const plan = { ...DEFAULT_RUNNING_PLAN, repeatedWeeks: [1, 2, 3] };
+  const laterRepeat = exercise("logged-repeat", shiftDate(start, 22));
+  const laterProgramWeek = exercise("logged-program-week", shiftDate(start, 29));
+  const date = shiftDate(start, 5);
+  const undone = undoRunningPlanRepeat(plan, date, [laterRepeat, laterProgramWeek]);
+  assert.deepEqual(undone.repeatedWeeks, [1, 2]);
+  assert.deepEqual(planForDate(undone, laterRepeat.date), planForDate(plan, laterRepeat.date));
+  assert.deepEqual(planForDate(undone, laterProgramWeek.date), planForDate(plan, laterProgramWeek.date));
+  assert.strictEqual(undoRunningPlanRepeat(undone, date, [laterRepeat, laterProgramWeek]), undone);
+});
+
+test("a logged restart with an independent start date does not block undoing an earlier repeat", () => {
+  const restart = "2027-03-10";
+  const plan = { ...DEFAULT_RUNNING_PLAN, repeatedWeeks: [1], finalWeekStarts: [restart] };
+  const logged = exercise("logged-restart", shiftDate(restart, 1));
+  const undone = undoRunningPlanRepeat(plan, start, [logged]);
+  assert.deepEqual(undone.repeatedWeeks, []);
+  assert.deepEqual(planForDate(undone, logged.date), planForDate(plan, logged.date));
 });
 
 test("Week 8 can restart long after completion without rewriting the completed part of the plan", () => {

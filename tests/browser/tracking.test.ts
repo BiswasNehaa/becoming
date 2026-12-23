@@ -431,19 +431,22 @@ test("the dashboard can repeat Week 8 after completion and undo it before use", 
 
 test("an unsupported start date cannot be saved and an invalid stored date can be repaired", async () => {
   const { page, writes, rows } = await openApp({
-    running_plan: [{ id: "default", startDate: "10000-01-01", repeatedWeeks: [] }],
+    running_plan: [{ id: "default", startDate: "9999-12-31", repeatedWeeks: [1] }],
   });
   await page.goto(base);
   await page.getByText(/The saved start date is unsupported/).waitFor();
   await page.getByRole("button", { name: "Edit start date", exact: true }).click();
   const input = page.getByLabel("Start date", { exact: true });
   const save = page.getByRole("button", { name: "Save start date", exact: true });
-  await input.fill("10000-01-01");
-  assert.equal(await input.evaluate((element: HTMLInputElement) => element.checkValidity()), false);
-  await save.click();
-  assert.equal(writes.length, 0);
+  for (const date of ["9999-12-31", "10000-01-01"]) {
+    await input.fill(date);
+    assert.equal(await input.evaluate((element: HTMLInputElement) => element.checkValidity()), false);
+    await save.click();
+    assert.equal(writes.length, 0);
+  }
   await input.fill("2026-12-23");
   await save.click();
   await page.getByText("Week 1 of 8 · Day 1 of 7", { exact: true }).waitFor();
   assert.equal(rows.get("running_plan")?.[0].startDate, "2026-12-23");
+  assert.deepEqual(rows.get("running_plan")?.[0].repeatedWeeks, [1]);
 });

@@ -29,8 +29,8 @@ const PROGRAM = [
 
 export const PLAN_WEEKS = PROGRAM.length;
 export const WALK_MINUTES_BEFORE_AND_AFTER = 5;
-export const LATEST_PLAN_START_DATE = "9999-12-31";
 const DAYS_PER_WEEK = 7;
+const LAST_SUPPORTED_DATE = "9999-12-31";
 
 type PlanWeek = { week: number; repeat: number; weekStart: string; nextWeekStart: string };
 type PlanDay = PlanWeek & { day: number };
@@ -44,10 +44,22 @@ export type PlanForDate =
   | (PlanDay & { type: "walk" | "rest" })
   | (PlanDay & { type: "run"; intervals: (typeof PROGRAM)[number]; totalMinutes: number });
 
-export function isPlanStartDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+export function latestPlanStartDate(plan: RunningPlan): string {
+  const regularRepeats = plan.repeatedWeeks.filter((week) => Number.isInteger(week) && week >= 1 && week <= PLAN_WEEKS).length;
+  const weeks = PLAN_WEEKS + regularRepeats + (plan.finalWeekStarts?.length ?? 0);
+  return shiftDate(LAST_SUPPORTED_DATE, -weeks * DAYS_PER_WEEK);
+}
+
+export function isPlanStartDate(date: string, plan = DEFAULT_RUNNING_PLAN): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > latestPlanStartDate(plan)) return false;
   try {
-    return shiftDate(date, 0) === date;
+    if (shiftDate(date, 0) !== date) return false;
+    const starts = plan.finalWeekStarts ?? [];
+    // Each restart must leave room for itself and every restart after it.
+    return starts.every((start, index) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(start) && shiftDate(start, 0) === start
+      && start <= shiftDate(LAST_SUPPORTED_DATE, -(starts.length - index) * DAYS_PER_WEEK),
+    );
   } catch {
     return false;
   }
@@ -82,7 +94,7 @@ function* scheduledWeeks(plan: RunningPlan): Generator<ScheduledWeek> {
 
 /** Look up a tracking date without reading the clock or mutating the plan. */
 export function planForDate(plan: RunningPlan, date: string): PlanForDate {
-  if (!isPlanStartDate(plan.startDate)) return { type: "invalid-start" };
+  if (!isPlanStartDate(plan.startDate, plan)) return { type: "invalid-start" };
   if (date < plan.startDate) return { type: "before-start" };
 
   for (const { week, repeat, weekStart, nextWeekStart, intervals } of scheduledWeeks(plan)) {
@@ -102,7 +114,8 @@ export function planForDate(plan: RunningPlan, date: string): PlanForDate {
 }
 
 export function repeatRunningPlanWeek(plan: RunningPlan, date: string): RunningPlan {
-  if (!isPlanStartDate(plan.startDate) || date < plan.startDate) return plan;
+  if (!isPlanStartDate(plan.startDate, plan) || date < plan.startDate) return plan;
+  let next = plan;
   let appendStart = date;
   for (const week of scheduledWeeks(plan)) {
     if (date < week.weekStart) {
@@ -110,23 +123,33 @@ export function repeatRunningPlanWeek(plan: RunningPlan, date: string): RunningP
       // remain ordered and can move later, but never earlier.
       const starts = [...(plan.finalWeekStarts ?? [])];
       starts.splice(week.slot?.index ?? starts.length, 0, date);
-      return { ...plan, finalWeekStarts: starts };
+      next = { ...plan, finalWeekStarts: starts };
+      break;
     }
     if (date < week.nextWeekStart && week.slot?.key !== "finalWeekStarts") {
-      return { ...plan, repeatedWeeks: [...plan.repeatedWeeks, week.week] };
+      next = { ...plan, repeatedWeeks: [...plan.repeatedWeeks, week.week] };
+      break;
     }
     if (week.nextWeekStart > appendStart) appendStart = week.nextWeekStart;
   }
-  return { ...plan, finalWeekStarts: [...(plan.finalWeekStarts ?? []), appendStart] };
+  if (next === plan) next = { ...plan, finalWeekStarts: [...(plan.finalWeekStarts ?? []), appendStart] };
+  return isPlanStartDate(next.startDate, next) ? next : plan;
 }
 
 export function undoRunningPlanRepeat(plan: RunningPlan, date: string, exercise: ExerciseEntry[]): RunningPlan {
-  if (!isPlanStartDate(plan.startDate)) return plan;
+  if (!isPlanStartDate(plan.startDate, plan)) return plan;
   let latest: RepeatSlot | undefined;
-  for (const { weekStart, nextWeekStart, slot } of scheduledWeeks(plan)) {
-    if (!slot || weekStart < date || exercise.some((entry) => entry.date >= weekStart && entry.date < nextWeekStart)) continue;
-    if (slot.key === "finalWeekStarts" || !latest || (latest.key === slot.key && slot.index > latest.index)) {
+  let wouldShiftLoggedWeek = false;
+  for (const { weekStart, nextWeekStart, slot } of [...scheduledWeeks(plan)].reverse()) {
+    if (weekStart < date) break;
+    wouldShiftLoggedWeek ||= exercise.some((entry) => entry.date >= weekStart && entry.date < nextWeekStart);
+    if (slot && !wouldShiftLoggedWeek && (!latest || (latest.key === slot.key && slot.index > latest.index))) {
       latest = slot;
+    }
+    // An earlier removal cannot pull an independently scheduled restart
+    // before its requested date.
+    if (slot?.key === "finalWeekStarts" && weekStart === plan.finalWeekStarts?.[slot.index]) {
+      wouldShiftLoggedWeek = false;
     }
   }
   if (!latest) return plan;
