@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { makeId } from "@/lib/store";
-import { COMMON_ACTIVITIES, formatRunPace, isRunActivity, type ExerciseDraft, type ExerciseEntry, type RunDetails } from "@/lib/health";
+import { COMMON_ACTIVITIES, formatRunPace, isRunActivity, RUN_SOURCES, runDetailsFrom, type ExerciseDraft, type ExerciseEntry, type RunNumberField } from "@/lib/health";
 
 const numberField = (v: string) => (v.trim() === "" ? 0 : Number(v));
 const RUN_FIELDS = [
@@ -35,11 +35,14 @@ export function ExerciseForm({
   const [durationMin, setDurationMin] = useState(String(initial?.durationMin ?? ""));
   const [caloriesBurned, setCaloriesBurned] = useState(String(editingEntry?.caloriesBurned ?? ""));
   const [notes, setNotes] = useState(editingEntry?.notes ?? "");
-  const [runFields, setRunFields] = useState<Partial<Record<keyof RunDetails, string>>>(() =>
+  const [runFields, setRunFields] = useState<Partial<Record<RunNumberField, string>>>(() =>
     Object.fromEntries(RUN_FIELDS.map(({ key }) => [key, String(initial?.run?.[key] ?? "")])),
   );
+  const [source, setSource] = useState(initial?.run?.source ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // Keep a stored value we don't list (for example from a future sync) selectable.
+  const sourceOptions = source && !(RUN_SOURCES as readonly string[]).includes(source) ? [...RUN_SOURCES, source] : RUN_SOURCES;
 
   const isRun = isRunActivity(activity);
   const pace = isRun ? formatRunPace(numberField(durationMin), Number(runFields.distanceKm)) : null;
@@ -51,6 +54,7 @@ export function ExerciseForm({
     setCaloriesBurned("");
     setNotes("");
     setRunFields({});
+    setSource("");
     setError("");
   }
 
@@ -61,13 +65,7 @@ export function ExerciseForm({
       setError("Say what the activity was.");
       return;
     }
-    const run: RunDetails = {};
-    if (isRun) {
-      for (const { key } of RUN_FIELDS) {
-        const value = runFields[key];
-        if (value) run[key] = Number(value);
-      }
-    }
+    const run = isRun ? runDetailsFrom(runFields, source) : undefined;
 
     setError("");
     setSaving(true);
@@ -79,7 +77,7 @@ export function ExerciseForm({
       durationMin: numberField(durationMin),
       caloriesBurned: numberField(caloriesBurned),
       notes: notes.trim() || undefined,
-      run: Object.keys(run).length ? run : undefined,
+      run,
     });
     if (saved && !editingEntry) reset();
     setSaving(false);
@@ -128,6 +126,18 @@ export function ExerciseForm({
               />
             </div>
           ))}
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${fieldId}-source`} className="text-[11px] text-muted-foreground">Source</label>
+            <select
+              id={`${fieldId}-source`}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+            >
+              <option value="">Not set</option>
+              {sourceOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </div>
           {pace && <p className="self-end pb-2 text-xs text-muted-foreground" aria-live="polite">Pace: {pace}</p>}
         </fieldset>
       )}
