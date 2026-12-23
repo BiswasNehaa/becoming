@@ -47,6 +47,23 @@ export function sleepSessions(entries: TimeEntry[]): SleepSession[] {
     if (group) group.push(entry);
     else groups.set(id, [entry]);
   }
+  const legacy = entries.filter((entry) => entry.categoryId === "sleep" && !entry.sleep)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin || a.id.localeCompare(b.id));
+  for (const first of legacy) {
+    if (!groups.has(first.id)) continue;
+    const group = groups.get(first.id)!;
+    let last = first;
+    while (last.endMin === MINUTES_IN_DAY) {
+      const nextDate = shiftDate(last.date, 1);
+      const candidates = legacy.filter((entry) => entry.date === nextDate && entry.startMin === 0);
+      const preceding = legacy.filter((entry) => entry.date === last.date && entry.endMin === MINUTES_IN_DAY);
+      // Ambiguous overlapping legacy rows must not be silently merged.
+      if (candidates.length !== 1 || preceding.length !== 1 || !groups.has(candidates[0].id)) break;
+      last = candidates[0];
+      group.push(last);
+      groups.delete(last.id);
+    }
+  }
   return Array.from(groups, ([id, blocks]) => {
     blocks.sort((a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin);
     const first = blocks[0];
@@ -55,20 +72,21 @@ export function sleepSessions(entries: TimeEntry[]): SleepSession[] {
       id, wakeDay: first.sleep?.wakeDay ?? dayIdAt(last.date, last.endMin),
       bedtime: first.startMin, wakeTime: last.endMin % MINUTES_IN_DAY,
       minutes: blocks.reduce((total, block) => total + block.endMin - block.startMin, 0),
-      nap: isNap(first.startMin), note: first.note, blocks,
+      nap: isNap(first.startMin), note: [...new Set(blocks.flatMap((block) => block.note ? [block.note] : []))].join("\n") || undefined, blocks,
     };
   }).sort((a, b) => a.bedtime - b.bedtime);
 }
 
 export function sleepOverlaps(entries: TimeEntry[], id: string, blocks: TimeEntry[]): TimeEntry[] {
-  return entries.filter((entry) => entry.categoryId === "sleep" && (entry.sleep?.groupId ?? entry.id) !== id
+  const ownIds = new Set(sleepSessions(entries).find((session) => session.id === id)?.blocks.map((block) => block.id));
+  return entries.filter((entry) => entry.categoryId === "sleep" && !ownIds.has(entry.id)
     && blocks.some((block) => entry.date === block.date && rangesOverlap(entry.startMin, entry.endMin, block.startMin, block.endMin)));
 }
 
 export function replaceSleepSession(entries: TimeEntry[], id: string, blocks: TimeEntry[]): TimeEntry[] {
   const retainedIds = new Set(blocks.map((block) => block.id));
-  const removedIds = entries.filter((entry) => entry.categoryId === "sleep"
-    && (entry.sleep?.groupId ?? entry.id) === id && !retainedIds.has(entry.id)).map((entry) => entry.id);
+  const removedIds = (sleepSessions(entries).find((session) => session.id === id)?.blocks ?? [])
+    .filter((entry) => !retainedIds.has(entry.id)).map((entry) => entry.id);
   return applyCollectionChanges(entries, { upserts: blocks, removedIds });
 }
 

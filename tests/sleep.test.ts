@@ -104,3 +104,22 @@ test("overlapping midnight splits are deduplicated by their actual calendar date
   ]);
   assert.deepEqual(sleepSummary(sessions, wakeDay), { nightMinutes: 450, averageMinutes: 450 });
 });
+
+test("older midnight-split sleep blocks form one session and edit or delete together", () => {
+  const legacy: TimeEntry[] = [
+    { id: "early", date: wakeDay, startMin: 0, endMin: 390, categoryId: "sleep" },
+    { id: "other", date: wakeDay, startMin: 720, endMin: 780, categoryId: "work" },
+    { id: "late", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep", note: "Rest" },
+  ];
+  const [session] = sleepSessions(legacy);
+  assert.equal(sleepSessions(legacy).length, 1);
+  assert.equal(session.id, "late");
+  assert.equal(session.wakeDay, wakeDay);
+  assert.equal(session.minutes, 420);
+  assert.equal(session.nap, false);
+  assert.equal(session.note, "Rest");
+  assert.deepEqual(sleepOverlaps(legacy, "late", blocks("late", wakeDay, 180, 600)), []);
+  assert.deepEqual(replaceSleepSession(legacy, "late", []), [legacy[1]]);
+  assert.deepEqual(replaceSleepSession(legacy, "late", blocks("late", wakeDay, 180, 600)).map(({ id }) => id), ["other", "late"]);
+  assert(legacy.every((entry) => !entry.sleep));
+});
