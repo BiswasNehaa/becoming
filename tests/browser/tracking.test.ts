@@ -94,6 +94,16 @@ test("crossing 4 AM stays on the selected date and an edit can move it past midn
   assert((await edit).ok());
   assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
 
+  await page.getByRole("button", { name: "Previous day", exact: true }).click();
+  await page.getByText("3am–4am", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit entry", exact: true }).click();
+  await setTimes(page, "02:30", "11:00");
+  const earlyEdit = patchResponse(page, "time_entries");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  assert((await earlyEdit).ok());
+  assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+
   await page.getByRole("button", { name: "Add entry", exact: true }).waitFor();
   await setTimes(page, "23:00", "23:30");
   await page.getByRole("button", { name: "Add entry", exact: true }).click();

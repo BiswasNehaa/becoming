@@ -5,8 +5,9 @@ import type { TimeEntry } from "@/lib/types";
 export const MINUTES_IN_DAY = 24 * 60;
 
 export function calendarDateForBlock(day: string, startMin: number, endMin: number, original?: Pick<TimeEntry, "date" | "startMin">): string {
-  if (original && startMin === original.startMin) return original.date;
-  return startMin < DAY_START_MIN && endMin <= DAY_START_MIN ? shiftDate(day, 1) : day;
+  const startsBeforeRollover = startMin < DAY_START_MIN;
+  if (original && startsBeforeRollover === (original.startMin < DAY_START_MIN)) return original.date;
+  return startsBeforeRollover && (original || endMin <= DAY_START_MIN) ? shiftDate(day, 1) : day;
 }
 
 /** Split an overnight range into ordinary calendar-date blocks. */
