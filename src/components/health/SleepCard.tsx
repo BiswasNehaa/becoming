@@ -41,7 +41,7 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
   const id = useId();
   const card = useRef<HTMLDivElement>(null);
   const draftId = useRef<string | null>(null);
-  const attempted = useRef<TimeEntry[] | null>(null);
+  const attempted = useRef<{ before: TimeEntry[]; blocks: TimeEntry[] } | null>(null);
   const [editId, setEditId] = useState(initialEditId);
   const [editSnapshot, setEditSnapshot] = useState<SleepSession>();
   const [draft, setDraft] = useState<ReturnType<typeof formFor>>();
@@ -97,12 +97,12 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
         return false;
       }
       const current = latest.filter((entry) => entry.categoryId === "sleep" && (entry.sleep?.groupId ?? entry.id) === sessionId);
-      const original = editing?.blocks ?? [];
+      const lastAttempt = attempted.current;
+      const original = lastAttempt?.before ?? editing?.blocks ?? [];
       // A hosted retry can see the old group minus obsolete fragments if
       // the replacement request failed after deletion.
-      const lastAttempt = attempted.current;
-      const pending = lastAttempt && original.filter((entry) => lastAttempt.some((block) => block.id === entry.id));
-      if (!sameBlocks(original, current) && !(lastAttempt && sameBlocks(lastAttempt, current)) && !(pending && sameBlocks(pending, current))) {
+      const pending = lastAttempt && original.filter((entry) => lastAttempt.blocks.some((block) => block.id === entry.id));
+      if (!sameBlocks(original, current) && !(lastAttempt && sameBlocks(lastAttempt.blocks, current)) && !(pending && sameBlocks(pending, current))) {
         setError("This sleep entry changed elsewhere. Cancel the edit and reopen the updated entry.");
         return false;
       }
@@ -111,7 +111,7 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
         setOverlap(conflicts);
         return false;
       }
-      attempted.current = blocks;
+      attempted.current = { before: current, blocks };
       const next = replaceSleepSession(latest, sessionId, blocks);
       const changes = diffCollection(latest, next);
       const conditional = changes.upserts.length === 1 && !changes.removedIds.length;

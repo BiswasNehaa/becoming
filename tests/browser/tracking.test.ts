@@ -641,3 +641,54 @@ test("a partial sleep edit reloads the saved fragments and Save again repairs th
   assert.equal(rows.get("time_entries")?.length, 2);
   assert.equal(rows.get("time_entries")?.find(({ id }) => id === "night")?.endMin, 600);
 });
+
+test("a corrected sleep draft survives repeated replacement failures and repairs on retry", async () => {
+  const sleep = { groupId: "night", wakeDay: "2026-12-24" };
+  const other = { id: "work", date: "2026-12-24", startMin: 720, endMin: 780, categoryId: "work" };
+  const { page, rows } = await openApp({
+    time_entries: [
+      other,
+      { id: "night", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep", sleep },
+      { id: "night:after-midnight", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep", sleep },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/health`);
+  const card = page.locator("#sleep");
+  await card.getByRole("button", { name: "Edit sleep", exact: true }).click();
+  const bedtime = card.getByLabel("Bedtime", { exact: true });
+  const wake = card.getByLabel("Wake-up time", { exact: true });
+  const save = card.getByRole("button", { name: "Save sleep changes", exact: true });
+  await bedtime.fill("03:00");
+  await wake.fill("10:00");
+  let failures = 0;
+  await page.route("**/api/collections/time_entries", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const changes = route.request().postDataJSON() as ConditionalCollectionChanges<Row>;
+    rows.set("time_entries", applyCollectionChanges(rows.get("time_entries") ?? [], { upserts: [], removedIds: changes.removedIds }));
+    failures++;
+    return route.fulfill({ status: 503, json: { error: "Replacement unavailable" } });
+  });
+  await save.click();
+  const failure = card.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true });
+  await failure.waitFor();
+  assert.equal(rows.get("time_entries")?.length, 2);
+
+  await bedtime.fill("23:00");
+  await wake.fill("07:00");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await save.click();
+    await failure.waitFor();
+  }
+  assert.equal(failures, 3);
+  assert.equal(await bedtime.inputValue(), "23:00");
+  assert.equal(await wake.inputValue(), "07:00");
+  await page.unroute("**/api/collections/time_entries");
+  await save.click();
+  await card.getByText("Last night: 8 h / 7 h target", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries")?.find(({ id }) => id === "work"), other);
+  assert.equal(rows.get("time_entries")?.length, 3);
+  assert.deepEqual(rows.get("time_entries")?.filter(({ categoryId }) => categoryId === "sleep").map(({ date, startMin, endMin }) => [date, startMin, endMin]), [
+    ["2026-12-23", 1380, 1440], ["2026-12-24", 0, 420],
+  ]);
+});
