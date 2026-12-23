@@ -1,5 +1,6 @@
 import { shiftDate, todayId } from "@/lib/dates";
 import { loadCollection, writeCollection } from "@/lib/store";
+import type { TimeEntry } from "@/lib/types";
 
 const RETENTION_DAYS = 60;
 
@@ -10,7 +11,7 @@ export const PRUNABLE_COLLECTIONS = ["time_entries", "food_entries", "water_entr
 
 export type PrunableCollection = (typeof PRUNABLE_COLLECTIONS)[number];
 
-type DatedRecord = { id: string; date: string };
+type DatedRecord = Pick<TimeEntry, "id" | "date" | "sleep">;
 
 export function cutoffDate(): string {
   return shiftDate(todayId(), -RETENTION_DAYS);
@@ -26,7 +27,7 @@ export async function scanPrunableData(): Promise<PruneScan[]> {
   const results: PruneScan[] = [];
   for (const collection of PRUNABLE_COLLECTIONS) {
     const { owner, items } = await loadCollection<DatedRecord>(collection);
-    results.push({ collection, owner, oldIds: items.filter((i) => i.date < cutoff).map((item) => item.id) });
+    results.push({ collection, owner, oldIds: items.filter((i) => (i.sleep?.wakeDay ?? i.date) < cutoff).map((item) => item.id) });
   }
   return results;
 }
@@ -43,7 +44,9 @@ export async function pruneOldData(scan: PruneScan[]): Promise<number> {
   }));
   let removed = 0;
   for (const { snapshot, oldIds } of loaded) {
-    const kept = snapshot.items.filter((i) => i.date >= cutoff || !oldIds.has(i.id));
+    const keep = (item: DatedRecord) => (item.sleep?.wakeDay ?? item.date) >= cutoff || !oldIds.has(item.id);
+    const protectedGroups = new Set(snapshot.items.filter(keep).map((item) => item.sleep?.groupId));
+    const kept = snapshot.items.filter((item) => keep(item) || (item.sleep && protectedGroups.has(item.sleep.groupId)));
     await writeCollection(snapshot, kept);
     removed += snapshot.items.length - kept.length;
   }

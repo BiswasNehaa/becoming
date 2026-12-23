@@ -57,9 +57,23 @@ export type HealthTargets = {
   /** Always "default" — same single-doc-per-user pattern as NutritionTargets. */
   id: "default";
   stepsGoal: number;
+  sleepGoalHours?: number;
 };
+
+export const DEFAULT_SLEEP_GOAL_HOURS = 7;
 
 export const DEFAULT_HEALTH_TARGETS: HealthTargets = {
   id: "default",
   stepsGoal: 8000,
 };
+
+/** The saved targets: the "default" record, or an older first row if that is all there is. */
+export function currentTargets(docs: HealthTargets[]): HealthTargets | undefined {
+  return docs.find((doc) => doc.id === DEFAULT_HEALTH_TARGETS.id) ?? docs[0];
+}
+
+/** Write changes to the "default" targets record only, leaving any other rows as they are. */
+export function updateTargets(docs: HealthTargets[], patch: Partial<Omit<HealthTargets, "id">>): HealthTargets[] {
+  const next: HealthTargets = { ...DEFAULT_HEALTH_TARGETS, ...currentTargets(docs), ...patch, id: DEFAULT_HEALTH_TARGETS.id };
+  return docs.some((doc) => doc.id === next.id) ? docs.map((doc) => (doc.id === next.id ? next : doc)) : [...docs, next];
+}

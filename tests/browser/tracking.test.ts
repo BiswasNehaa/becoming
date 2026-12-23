@@ -506,3 +506,221 @@ test("an unsupported start date cannot be saved and an invalid stored date can b
   assert.equal(rows.get("running_plan")?.[0].startDate, "2026-12-23");
   assert.deepEqual(rows.get("running_plan")?.[0].repeatedWeeks, [1]);
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`sleep logs, edits, and deletes linked blocks at 360px in ${theme}`, async () => {
+    const other = { id: "work", date: "2026-12-24", startMin: 660, endMin: 720, categoryId: "work" };
+    const { page, rows, failedWrites } = await openApp({ time_entries: [other] });
+    await page.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
+    await page.goto(`${base}/health`);
+    if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+    await page.getByRole("button", { name: "Previous day", exact: true }).click();
+    const sleep = page.locator("#sleep");
+    await sleep.getByText(/Wake-up day:.*Dec 24/).waitFor();
+    await sleep.getByLabel("Bedtime", { exact: true }).fill("23:30");
+    await sleep.getByLabel("Wake-up time", { exact: true }).fill("06:30");
+    await sleep.getByLabel("Sleep note (optional)", { exact: true }).fill("Quiet night");
+    if (theme === "light") {
+      failedWrites.add("time_entries");
+      await sleep.getByRole("button", { name: "Save sleep", exact: true }).click();
+      await sleep.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true }).waitFor();
+      assert.equal(await sleep.getByLabel("Bedtime", { exact: true }).inputValue(), "23:30");
+      assert.equal(await sleep.getByLabel("Sleep note (optional)", { exact: true }).inputValue(), "Quiet night");
+      assert.deepEqual(rows.get("time_entries"), [other]);
+      failedWrites.delete("time_entries");
+    }
+    await sleep.getByRole("button", { name: "Save sleep", exact: true }).click();
+    await sleep.getByText("Night sleep: 7 h / 7 h target", { exact: true }).waitFor();
+    const first = rows.get("time_entries")?.filter(({ categoryId }) => categoryId === "sleep");
+    assert.deepEqual(first?.map(({ date }) => date), ["2026-12-23", "2026-12-24"]);
+    const viewport = await sleep.evaluate((card) => ({
+      width: window.innerWidth,
+      dark: document.documentElement.classList.contains("dark"),
+      fits: card.scrollWidth <= card.clientWidth && card.getBoundingClientRect().right <= window.innerWidth,
+    }));
+    assert.deepEqual(viewport, { width: 360, dark: theme === "dark", fits: true });
+
+    await page.goto(base);
+    await page.getByRole("button", { name: "Previous day", exact: true }).click();
+    await page.getByRole("link", { name: "Manage sleep", exact: true }).click();
+    await sleep.getByRole("heading", { name: "Edit sleep", exact: true }).waitFor();
+    assert.equal(await sleep.getByLabel("Bedtime", { exact: true }).inputValue(), "23:30");
+    await sleep.getByLabel("Bedtime", { exact: true }).fill("03:00");
+    await sleep.getByLabel("Wake-up time", { exact: true }).fill("10:30");
+    await sleep.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+    await sleep.getByText("Night sleep: 7.5 h / 7 h target", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("time_entries")?.filter(({ categoryId }) => categoryId === "sleep").map(({ date, startMin, endMin }) => [date, startMin, endMin]), [
+      ["2026-12-24", 180, 630],
+    ]);
+    await sleep.getByRole("button", { name: "Edit sleep", exact: true }).click();
+    await sleep.getByLabel("Bedtime", { exact: true }).fill("23:00");
+    await sleep.getByLabel("Wake-up time", { exact: true }).fill("03:00");
+    await sleep.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+    await sleep.getByText("Night sleep: 4 h / 7 h target", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("time_entries")?.filter(({ categoryId }) => categoryId === "sleep").map(({ date }) => date), ["2026-12-24", "2026-12-25"]);
+    await sleep.getByRole("button", { name: "Delete sleep", exact: true }).click();
+    await sleep.getByRole("button", { name: "Delete all sleep blocks", exact: true }).click();
+    await sleep.getByText("No sleep logged for this wake-up day.", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("time_entries"), [other]);
+  });
+}
+
+test("sleep requires overlap confirmation, excludes naps, and saves the target alongside the steps goal", async () => {
+  const { page, rows } = await openApp({
+    time_entries: [{ id: "legacy", date: "2026-12-24", startMin: 360, endMin: 420, categoryId: "sleep" }],
+    health_targets: [{ id: "default", stepsGoal: 9000 }],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/health`);
+  await page.getByRole("button", { name: "Edit sleep target", exact: true }).click();
+  await page.getByLabel("Sleep target (hours)", { exact: true }).fill("7.5");
+  await page.getByRole("button", { name: "Save sleep target", exact: true }).click();
+  const sleep = page.locator("#sleep");
+  await sleep.getByText("Sleep target: 7.5 h", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("health_targets"), [{ id: "default", stepsGoal: 9000, sleepGoalHours: 7.5 }]);
+
+  const bedtime = sleep.getByLabel("Bedtime", { exact: true });
+  const wake = sleep.getByLabel("Wake-up time", { exact: true });
+  const save = sleep.getByRole("button", { name: "Save sleep", exact: true });
+  await bedtime.fill("06:30");
+  await wake.fill("06:30");
+  await save.click();
+  await sleep.getByText(/different from bedtime/).waitFor();
+  await wake.fill("06:00");
+  await save.click();
+  await sleep.getByText(/longer than 16 hours/).waitFor();
+  await wake.fill("08:00");
+  await save.click();
+  await sleep.getByText(/This overlaps sleep/).waitFor();
+  assert.equal(rows.get("time_entries")?.length, 1);
+  await sleep.getByRole("button", { name: "Save overlapping sleep", exact: true }).click();
+  await sleep.getByText("Last night: 2 h / 7.5 h target", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.length, 2);
+  await bedtime.fill("14:00");
+  await wake.fill("14:30");
+  await save.click();
+  await sleep.getByText("Nap · 30m", { exact: true }).waitFor();
+  await sleep.getByText("7-day average: 2 h", { exact: true }).waitFor();
+  await page.goto(`${base}/analysis`);
+  await page.getByRole("tab", { name: "Day", exact: true }).click();
+  await page.getByText("0 kcal burned · 2h sleep", { exact: true }).waitFor();
+});
+
+test("a partial sleep edit reloads the saved fragments and Save again repairs the night", async () => {
+  const sleep = { groupId: "night", wakeDay: "2026-12-24" };
+  const other = { id: "work", date: "2026-12-24", startMin: 720, endMin: 780, categoryId: "work" };
+  const { page, rows } = await openApp({
+    time_entries: [
+      other,
+      { id: "night", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep", sleep },
+      { id: "night:after-midnight", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep", sleep },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/health`);
+  const card = page.locator("#sleep");
+  await card.getByRole("button", { name: "Edit sleep", exact: true }).click();
+  await card.getByLabel("Bedtime", { exact: true }).fill("03:00");
+  await card.getByLabel("Wake-up time", { exact: true }).fill("10:00");
+  await page.route("**/api/collections/time_entries", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const changes = route.request().postDataJSON() as ConditionalCollectionChanges<Row>;
+    // Emulate the hosted DELETE succeeding and the replacement POST failing.
+    rows.set("time_entries", applyCollectionChanges(rows.get("time_entries") ?? [], { upserts: [], removedIds: changes.removedIds }));
+    await route.fulfill({ status: 503, json: { error: "Replacement unavailable" } });
+    await page.unroute("**/api/collections/time_entries");
+  });
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true }).waitFor();
+  await card.getByText("Last night: 0.5 h / 7 h target", { exact: true }).waitFor();
+  await page.goto(`${base}/nutrition`);
+  await page.goto(`${base}/health`);
+  await card.getByText("Your unfinished sleep draft was restored. Review it and save again to finish.", { exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "03:00");
+  assert.equal(await card.getByLabel("Wake-up time", { exact: true }).inputValue(), "10:00");
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("Last night: 7 h / 7 h target", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries")?.find(({ id }) => id === "work"), other);
+  assert.equal(rows.get("time_entries")?.length, 2);
+  assert.equal(rows.get("time_entries")?.find(({ id }) => id === "night")?.endMin, 600);
+  assert.equal(await page.evaluate(() => localStorage.getItem("becoming:pending-sleep-drafts:local")), null);
+  await page.reload();
+  await card.getByRole("heading", { name: "Log sleep", exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "");
+});
+
+test("older sleep split at midnight can be opened from the time log and edited as one night", async () => {
+  const { page, rows } = await openApp({
+    time_entries: [
+      { id: "late", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep" },
+      { id: "early", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep" },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(base);
+  await page.getByRole("link", { name: "Manage sleep", exact: true }).click();
+  const card = page.locator("#sleep");
+  await card.getByRole("heading", { name: "Edit sleep", exact: true }).waitFor();
+  assert.equal(await card.getByLabel("Bedtime", { exact: true }).inputValue(), "23:30");
+  await card.getByText("Last night: 7 h / 7 h target", { exact: true }).waitFor();
+  await card.getByLabel("Wake-up time", { exact: true }).fill("07:00");
+  await card.getByRole("button", { name: "Save sleep changes", exact: true }).click();
+  await card.getByText("Last night: 7.5 h / 7 h target", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.length, 2);
+  assert(!rows.get("time_entries")?.some(({ id }) => id === "early"));
+  await card.getByRole("button", { name: "Delete sleep", exact: true }).click();
+  await card.getByRole("button", { name: "Delete all sleep blocks", exact: true }).click();
+  await card.getByText("No sleep logged for this wake-up day.", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries"), []);
+});
+
+test("a corrected sleep draft survives repeated replacement failures and repairs on retry", async () => {
+  const sleep = { groupId: "night", wakeDay: "2026-12-24" };
+  const other = { id: "work", date: "2026-12-24", startMin: 720, endMin: 780, categoryId: "work" };
+  const { page, rows } = await openApp({
+    time_entries: [
+      other,
+      { id: "night", date: "2026-12-23", startMin: 1410, endMin: 1440, categoryId: "sleep", sleep },
+      { id: "night:after-midnight", date: "2026-12-24", startMin: 0, endMin: 390, categoryId: "sleep", sleep },
+    ],
+  });
+  await page.clock.setFixedTime(new Date("2026-12-24T12:00:00+05:30"));
+  await page.goto(`${base}/health`);
+  const card = page.locator("#sleep");
+  await card.getByRole("button", { name: "Edit sleep", exact: true }).click();
+  const bedtime = card.getByLabel("Bedtime", { exact: true });
+  const wake = card.getByLabel("Wake-up time", { exact: true });
+  const save = card.getByRole("button", { name: "Save sleep changes", exact: true });
+  await bedtime.fill("03:00");
+  await wake.fill("10:00");
+  let failures = 0;
+  await page.route("**/api/collections/time_entries", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    const changes = route.request().postDataJSON() as ConditionalCollectionChanges<Row>;
+    rows.set("time_entries", applyCollectionChanges(rows.get("time_entries") ?? [], { upserts: [], removedIds: changes.removedIds }));
+    failures++;
+    return route.fulfill({ status: 503, json: { error: "Replacement unavailable" } });
+  });
+  await save.click();
+  const failure = card.getByText("This night didn't finish saving. Save it again to fix it.", { exact: true });
+  await failure.waitFor();
+  assert.equal(rows.get("time_entries")?.length, 2);
+
+  await bedtime.fill("23:00");
+  await wake.fill("07:00");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await save.click();
+    await failure.waitFor();
+  }
+  assert.equal(failures, 3);
+  assert.equal(await bedtime.inputValue(), "23:00");
+  assert.equal(await wake.inputValue(), "07:00");
+  await page.unroute("**/api/collections/time_entries");
+  await save.click();
+  await card.getByText("Last night: 8 h / 7 h target", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("time_entries")?.find(({ id }) => id === "work"), other);
+  assert.equal(rows.get("time_entries")?.length, 3);
+  assert.deepEqual(rows.get("time_entries")?.filter(({ categoryId }) => categoryId === "sleep").map(({ date, startMin, endMin }) => [date, startMin, endMin]), [
+    ["2026-12-23", 1380, 1440], ["2026-12-24", 0, 420],
+  ]);
+});

@@ -63,4 +63,34 @@ test("the hosted records API rejects stale single-record writes and allows a fre
   const repeated = { ...moved, repeatedWeeks: [1] };
   await writeCollection(fresh, [repeated], initial.id);
   assert.deepEqual((await loadCollection<typeof initial>(collection)).items, [repeated]);
+
+  const { sleepBlocks, replaceSleepSession, sleepSessions } = await vite.ssrLoadModule("/src/lib/sleep.ts") as typeof import("../../src/lib/sleep");
+  const old = sleepBlocks("night", "2026-12-24", 1410, 390, "");
+  const replacement = sleepBlocks("night", "2026-12-24", 180, 600, "");
+  assert(old.blocks && replacement.blocks);
+  const original = await loadCollection<import("../../src/lib/types").TimeEntry>(collection);
+  await writeCollection(original, [...original.items, ...old.blocks]);
+  const beforeEdit = await loadCollection<import("../../src/lib/types").TimeEntry>(collection);
+  const fetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const method = init?.method ?? "GET";
+    if (new URL(String(input)).origin === url.origin) {
+      requests.push(method);
+      if (method === "POST") return new Response(JSON.stringify({ message: "replacement unavailable", code: "TEST" }), { status: 503 });
+    }
+    return fetch(input, init);
+  };
+  try {
+    await assert.rejects(writeCollection(beforeEdit, replaceSleepSession(beforeEdit.items, "night", replacement.blocks), undefined, true));
+    assert(requests.indexOf("DELETE") >= 0 && requests.indexOf("DELETE") < requests.indexOf("POST"));
+  } finally {
+    globalThis.fetch = fetch;
+  }
+  const partial = await loadCollection<import("../../src/lib/types").TimeEntry>(collection);
+  assert.equal(sleepSessions(partial.items)[0].minutes, 30);
+  await writeCollection(partial, replaceSleepSession(partial.items, "night", replacement.blocks), "night");
+  const repaired = await loadCollection<import("../../src/lib/types").TimeEntry>(collection);
+  assert.equal(sleepSessions(repaired.items)[0].minutes, 420);
+  assert.equal(repaired.items.filter((item) => item.categoryId === "sleep").length, 1);
 });
