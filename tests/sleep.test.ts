@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { isNap, replaceSleepSession, sleepBlocks, sleepDuration, sleepOverlaps, sleepSessions, sleepSummary } from "../src/lib/sleep";
+import { entriesByTrackingDay } from "../src/lib/timeMath";
+import type { TimeEntry } from "../src/lib/types";
+
+const wakeDay = "2026-12-24";
+
+function blocks(id: string, date: string, bedtime: number, wakeTime: number) {
+  const result = sleepBlocks(id, date, bedtime, wakeTime, "");
+  assert(result.blocks);
+  return result.blocks;
+}
+
+test("overnight and same-morning sleep both measure seven hours", () => {
+  assert.equal(sleepDuration(23 * 60 + 30, 6 * 60 + 30), 420);
+  assert.equal(sleepDuration(3 * 60, 10 * 60), 420);
+});
+
+test("bedtime before midnight creates two physical blocks credited to the wake day", () => {
+  const entries = blocks("night", wakeDay, 1410, 390);
+  assert.deepEqual(entries.map(({ date, startMin, endMin }) => [date, startMin, endMin]), [
+    ["2026-12-23", 1410, 1440], [wakeDay, 0, 390],
+  ]);
+  assert(entries.every((entry) => entry.sleep?.groupId === "night"));
+  assert.deepEqual(entriesByTrackingDay(entries, true).map(({ date }) => date), [wakeDay, wakeDay]);
+  assert.deepEqual(entriesByTrackingDay(entries).map(({ date }) => date), ["2026-12-23", "2026-12-23", wakeDay]);
+});
+
+test("03:00 starts on the wake calendar date; an early wake still follows the 4 AM cutoff", () => {
+  const [morning] = blocks("morning", wakeDay, 180, 600);
+  assert.equal(morning.date, wakeDay);
+  const early = blocks("early", wakeDay, 1380, 180);
+  assert.deepEqual(early.map(({ date }) => date), [wakeDay, "2026-12-25"]);
+  assert.equal(sleepSessions(early)[0].wakeDay, wakeDay);
+  assert(early.every((entry) => entry.sleep?.wakeDay === wakeDay));
+  const atFour = blocks("at-four", wakeDay, 1380, 240);
+  assert.deepEqual(atFour.map(({ date }) => date), ["2026-12-23", wakeDay]);
+  assert.equal(sleepSessions(atFour)[0].wakeDay, wakeDay);
+});
+
+test("the night window includes 6 PM and ends at noon; naps and missing days don't enter the average", () => {
+  assert.equal(isNap(719), false);
+  assert.equal(isNap(720), true);
+  assert.equal(isNap(1079), true);
+  assert.equal(isNap(1080), false);
+  const sessions = sleepSessions([
+    ...blocks("nap", wakeDay, 720, 780),
+    ...blocks("night", wakeDay, 1410, 390),
+    ...blocks("earlier-night", "2026-12-21", 1380, 480),
+    ...blocks("older-than-week", "2026-12-17", 1380, 540),
+    ...blocks("nap-only-day", "2026-12-23", 840, 900),
+  ]);
+  assert.deepEqual(sleepSummary(sessions, wakeDay), { nightMinutes: 420, averageMinutes: 480 });
+  assert.equal(sleepSummary(sessions, "2026-12-23").nightMinutes, null);
+  assert.deepEqual(sleepSummary(sessions.filter(({ nap }) => nap), wakeDay), { nightMinutes: null, averageMinutes: null });
+});
+
+test("editing across 4 AM replaces the entire group, and deleting leaves other time blocks untouched", () => {
+  const other: TimeEntry = { id: "work", date: wakeDay, startMin: 600, endMin: 630, categoryId: "work" };
+  const nap = blocks("nap", wakeDay, 780, 840);
+  const oldEntries = [other, ...nap, ...blocks("night", wakeDay, 1380, 390)];
+  const shiftedNight = blocks("night", wakeDay, 1350, 180);
+  const shifted = replaceSleepSession(oldEntries, "night", shiftedNight);
+  assert.deepEqual(shifted, [other, ...nap, ...shiftedNight]);
+  assert.deepEqual(sleepSessions(shifted).find(({ id }) => id === "night")?.blocks.map(({ date }) => date), [wakeDay, "2026-12-25"]);
+  const morning = blocks("night", wakeDay, 180, 600);
+  assert.deepEqual(replaceSleepSession(shifted, "night", morning), [other, ...nap, ...morning]);
+  assert.deepEqual(replaceSleepSession(shifted, "night", []), [other, ...nap]);
+});
+
+test("overlap checks ignore the current sleep group and detect overlaps across midnight", () => {
+  const existing = blocks("first", wakeDay, 1380, 360);
+  const proposed = blocks("second", wakeDay, 180, 600);
+  assert.deepEqual(sleepOverlaps(existing, "second", proposed), existing.slice(1));
+  assert.deepEqual(sleepOverlaps(existing, "first", existing), []);
+  assert.deepEqual(sleepOverlaps(existing, "later", blocks("later", wakeDay, 360, 600)), []);
+});
+
+test("equal times and more than 16 hours are rejected", () => {
+  assert.match(sleepBlocks("equal", wakeDay, 60, 60, "").error ?? "", /different/);
+  assert.match(sleepBlocks("too-long", wakeDay, 600, 599, "").error ?? "", /16 hours/);
+  assert(sleepBlocks("exact-limit", wakeDay, 1080, 600, "").blocks);
+});

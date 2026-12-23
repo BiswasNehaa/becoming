@@ -1,0 +1,85 @@
+import { applyCollectionChanges } from "@/lib/collectionChanges";
+import { dayIdAt, shiftDate } from "@/lib/dates";
+import { lastDateIds } from "@/lib/streaks";
+import { calendarDateForBlock, MINUTES_IN_DAY, rangesOverlap, splitCalendarBlock } from "@/lib/timeMath";
+import type { TimeEntry } from "@/lib/types";
+
+export type SleepSession = {
+  id: string;
+  wakeDay: string;
+  bedtime: number;
+  wakeTime: number;
+  minutes: number;
+  nap: boolean;
+  note?: string;
+  blocks: TimeEntry[];
+};
+
+export function isNap(bedtime: number): boolean {
+  return bedtime >= 12 * 60 && bedtime < 18 * 60;
+}
+
+export function sleepDuration(bedtime: number, wakeTime: number): number {
+  return (wakeTime - bedtime + MINUTES_IN_DAY) % MINUTES_IN_DAY;
+}
+
+export function sleepBlocks(id: string, wakeDay: string, bedtime: number, wakeTime: number, note: string) {
+  const minutes = sleepDuration(bedtime, wakeTime);
+  if (!minutes) return { error: "Wake-up time must be different from bedtime." } as const;
+  if (minutes > 16 * 60) return { error: "A sleep entry can’t be longer than 16 hours." } as const;
+
+  const wakeDate = calendarDateForBlock(wakeDay, wakeTime, wakeTime);
+  const date = bedtime > wakeTime ? shiftDate(wakeDate, -1) : wakeDate;
+  return {
+    blocks: splitCalendarBlock({
+      id, date, startMin: bedtime, endMin: bedtime + minutes, categoryId: "sleep",
+      note: note.trim() || undefined, sleep: { groupId: id, wakeDay },
+    }, () => `${id}:after-midnight`),
+  } as const;
+}
+
+export function sleepSessions(entries: TimeEntry[]): SleepSession[] {
+  const groups = new Map<string, TimeEntry[]>();
+  for (const entry of entries) {
+    if (entry.categoryId !== "sleep") continue;
+    const id = entry.sleep?.groupId ?? entry.id;
+    const group = groups.get(id);
+    if (group) group.push(entry);
+    else groups.set(id, [entry]);
+  }
+  return Array.from(groups, ([id, blocks]) => {
+    blocks.sort((a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin);
+    const first = blocks[0];
+    const last = blocks[blocks.length - 1];
+    return {
+      id, wakeDay: first.sleep?.wakeDay ?? dayIdAt(last.date, last.endMin),
+      bedtime: first.startMin, wakeTime: last.endMin % MINUTES_IN_DAY,
+      minutes: blocks.reduce((total, block) => total + block.endMin - block.startMin, 0),
+      nap: isNap(first.startMin), note: first.note, blocks,
+    };
+  }).sort((a, b) => a.bedtime - b.bedtime);
+}
+
+export function sleepOverlaps(entries: TimeEntry[], id: string, blocks: TimeEntry[]): TimeEntry[] {
+  return entries.filter((entry) => entry.categoryId === "sleep" && (entry.sleep?.groupId ?? entry.id) !== id
+    && blocks.some((block) => entry.date === block.date && rangesOverlap(entry.startMin, entry.endMin, block.startMin, block.endMin)));
+}
+
+export function replaceSleepSession(entries: TimeEntry[], id: string, blocks: TimeEntry[]): TimeEntry[] {
+  const retainedIds = new Set(blocks.map((block) => block.id));
+  const removedIds = entries.filter((entry) => entry.categoryId === "sleep"
+    && (entry.sleep?.groupId ?? entry.id) === id && !retainedIds.has(entry.id)).map((entry) => entry.id);
+  return applyCollectionChanges(entries, { upserts: blocks, removedIds });
+}
+
+export function sleepSummary(sessions: SleepSession[], wakeDay: string) {
+  const nights = new Map<string, number>();
+  for (const session of sessions) {
+    if (!session.nap) nights.set(session.wakeDay, (nights.get(session.wakeDay) ?? 0) + session.minutes);
+  }
+  const logged = lastDateIds(7, wakeDay).flatMap((date) => nights.has(date) ? [nights.get(date)!] : []);
+  return {
+    nightMinutes: nights.get(wakeDay) ?? null,
+    averageMinutes: logged.length ? logged.reduce((a, b) => a + b, 0) / logged.length : null,
+  };
+}

@@ -9,4 +9,5 @@ export type TimeEntry = {
   endMin: number;
   categoryId: string;
   note?: string;
+  sleep?: { groupId: string; wakeDay: string };
 };

@@ -25,8 +25,11 @@ export function isNutritionMarker(entry: TimeEntry): boolean {
 
 /** Derived log: split blocks at 4 AM and place the minutes after midnight
  * at the end of the previous tracking day. Persist only the original rows. */
-export function entriesByTrackingDay(entries: TimeEntry[]): TimeEntry[] {
+export function entriesByTrackingDay(entries: TimeEntry[], creditSleepToWakeDay = false): TimeEntry[] {
   return entries.flatMap((entry) => {
+    // Totals can credit a sleep session to its wake day. Timelines still
+    // need the segments at their actual clock times.
+    if (creditSleepToWakeDay && entry.sleep) return [{ ...entry, date: entry.sleep.wakeDay }];
     if (isNutritionMarker(entry) && entry.startMin === 0 && entry.endMin === 1) {
       // Older nutrition markers used midnight to represent a day with no time.
       return [{ ...entry, startMin: DAY_START_MIN, endMin: DAY_START_MIN + 1 }];

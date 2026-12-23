@@ -57,7 +57,10 @@ export type HealthTargets = {
   /** Always "default" — same single-doc-per-user pattern as NutritionTargets. */
   id: "default";
   stepsGoal: number;
+  sleepGoalHours?: number;
 };
+
+export const DEFAULT_SLEEP_GOAL_HOURS = 7;
 
 export const DEFAULT_HEALTH_TARGETS: HealthTargets = {
   id: "default",
