@@ -60,6 +60,8 @@ export function Dashboard() {
   const trackingEntries = useMemo(() => entriesByTrackingDay(allEntries), [allEntries]);
   const activity = useMemo(() => buildPracticeDays(trackingEntries, practices, exercise), [trackingEntries, practices, exercise]);
   const dayEntries = useMemo(() => trackingEntries.filter((e) => e.date === viewDate), [trackingEntries, viewDate]);
+  const totalsEntries = useMemo(() => entriesByTrackingDay(allEntries, true), [allEntries]);
+  const dayTotals = useMemo(() => totalsEntries.filter((e) => e.date === viewDate), [totalsEntries, viewDate]);
   const unaccounted = unaccountedMinutes(dayEntries);
 
   const practicesDone = practices.filter((p) => activity.get(p.id)?.has(viewDate)).length;
@@ -202,7 +204,7 @@ export function Dashboard() {
             <CardTitle className="font-display text-lg font-semibold">Where the time went</CardTitle>
           </CardHeader>
           <CardContent className="p-0 pt-4">
-            <CategoryBreakdown entries={dayEntries} categories={allCategories} />
+            <CategoryBreakdown entries={dayTotals} categories={allCategories} />
           </CardContent>
         </Card>
       </div>
@@ -266,7 +268,7 @@ export function Dashboard() {
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <WeeklyReportCard practices={practices} activity={activity} entries={trackingEntries} />
+        <WeeklyReportCard practices={practices} activity={activity} entries={totalsEntries} />
         <PersonalScoreCard practices={practices} activity={activity} />
       </div>
     </div>

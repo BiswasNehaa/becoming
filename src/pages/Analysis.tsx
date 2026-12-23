@@ -14,6 +14,7 @@ import { buildPracticeDays } from "@/lib/practiceActivity";
 import type { Practice } from "@/lib/practices";
 import type { Book, ReadingSession } from "@/lib/reading";
 import type { DailyReflection } from "@/lib/reflections";
+import { sleepSessions } from "@/lib/sleep";
 import { useCollection } from "@/lib/store";
 import { entriesByTrackingDay, formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
@@ -26,6 +27,7 @@ export function Analysis() {
 
   const { items: storedEntries } = useCollection<TimeEntry>("time_entries");
   const entries = useMemo(() => entriesByTrackingDay(storedEntries), [storedEntries]);
+  const sleep = useMemo(() => sleepSessions(storedEntries), [storedEntries]);
   const { items: practices } = useCollection<Practice>("practices");
   const { items: food } = useCollection<FoodEntry>("food_entries");
   const { items: water } = useCollection<WaterEntry>("water_entries");
@@ -37,12 +39,12 @@ export function Analysis() {
   const practiceDays = useMemo(() => buildPracticeDays(entries, practices, exercise), [entries, practices, exercise]);
 
   const { stats, movements } = useMemo(() => {
-    const data: AnalysisData = { entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, reflections };
+    const data: AnalysisData = { entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, sleep, reflections };
     const { thisPeriod, lastPeriod } = periodDateRanges(period, today);
     const thisStats = computeDomainStats(thisPeriod, data);
     const lastStats = computeDomainStats(lastPeriod, data);
     return { stats: thisStats, movements: generateAnalysisMovements(thisStats, lastStats) };
-  }, [period, today, entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, reflections]);
+  }, [period, today, entries, practices, practiceDays, food, water, books, readingSessions, exercise, steps, sleep, reflections]);
 
   const { wasteNow, wastePrev } = useMemo(() => {
     const { thisPeriod, lastPeriod } = periodDateRanges(period, today);

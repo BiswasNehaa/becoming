@@ -4,7 +4,9 @@ import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
 import type { PracticeDays } from "@/lib/practiceActivity";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import type { DailyReflection } from "@/lib/reflections";
+import type { SleepSession } from "@/lib/sleep";
 import { lastDateIds } from "@/lib/streaks";
+import { formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 export type AnalysisPeriod = "day" | "week" | "month";
@@ -25,6 +27,7 @@ export type AnalysisData = {
   readingSessions: ReadingSession[];
   exercise: ExerciseEntry[];
   steps: StepsLog[];
+  sleep: SleepSession[];
   reflections: DailyReflection[];
 };
 
@@ -60,8 +63,11 @@ export function computeDomainStats(days: string[], data: AnalysisData): DomainSt
 
   const exerciseInRange = data.exercise.filter((e) => daySet.has(e.date));
   const stepsInRange = data.steps.filter((s) => daySet.has(s.date) && s.steps > 0);
-  const healthDates = new Set([...exerciseInRange.map((e) => e.date), ...stepsInRange.map((s) => s.date)]);
+  const sleepInRange = data.sleep.filter((session) => !session.nap && daySet.has(session.wakeDay));
+  const healthDates = new Set([...exerciseInRange.map((e) => e.date), ...stepsInRange.map((s) => s.date), ...sleepInRange.map((session) => session.wakeDay)]);
   const caloriesBurned = exerciseInRange.reduce((sum, e) => sum + e.caloriesBurned, 0);
+  const sleepMinutes = sleepInRange.reduce((sum, session) => sum + session.minutes, 0);
+  const healthDetail = `${Math.round(caloriesBurned).toLocaleString()} kcal burned${sleepMinutes ? ` · ${formatDuration(sleepMinutes)} sleep` : ""}`;
 
   const reflectionDates = new Set(days.filter((d) => hasReflectionContent(data.reflections.find((r) => r.date === d))));
 
@@ -71,7 +77,7 @@ export function computeDomainStats(days: string[], data: AnalysisData): DomainSt
     { key: "nutrition", label: "Nutrition", color: "var(--sage)", daysActive: nutritionDates.size, totalDays, detail: `${Math.round(totalCalories).toLocaleString()} kcal logged` },
     { key: "reading", label: "Reading", color: "var(--sky)", daysActive: readingDates.size, totalDays, detail: `${pagesRead} pages read` },
     { key: "learning", label: "Learning", color: "var(--violet)", daysActive: learningDates.size, totalDays, detail: `${learningMinutes}m logged` },
-    { key: "health", label: "Health", color: "var(--rose)", daysActive: healthDates.size, totalDays, detail: `${Math.round(caloriesBurned).toLocaleString()} kcal burned` },
+    { key: "health", label: "Health", color: "var(--rose)", daysActive: healthDates.size, totalDays, detail: healthDetail },
     { key: "reflection", label: "Reflection", color: "var(--amber)", daysActive: reflectionDates.size, totalDays, detail: `${reflectionDates.size} day${reflectionDates.size === 1 ? "" : "s"} reflected` },
   ];
 }

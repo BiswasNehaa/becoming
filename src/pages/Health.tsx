@@ -10,6 +10,7 @@ import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { ExerciseForm } from "@/components/health/ExerciseForm";
 import { ExerciseList } from "@/components/health/ExerciseList";
 import { HealthWeeklyReviewCard } from "@/components/health/HealthWeeklyReviewCard";
+import { SleepCard } from "@/components/health/SleepCard";
 import { StepsTracker } from "@/components/health/StepsTracker";
 import { useDayNav } from "@/hooks/useDayNav";
 import { useSaveForm } from "@/hooks/useSaveForm";
@@ -17,7 +18,8 @@ import { formatDateId } from "@/lib/dates";
 import { computeHealthWeekStats, dailyActivitySeries, generateHealthWeeklyReview } from "@/lib/healthReview";
 import { lastDateIds } from "@/lib/streaks";
 import { useCollection } from "@/lib/store";
-import { DEFAULT_HEALTH_TARGETS, isRunActivity, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+import { DEFAULT_HEALTH_TARGETS, DEFAULT_SLEEP_GOAL_HOURS, isRunActivity, totalCaloriesBurned, totalExerciseMinutes, type ExerciseDraft, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
+import type { TimeEntry } from "@/lib/types";
 
 function hasLoggedSuggestion(exercise: ExerciseEntry[], draft: ExerciseDraft) {
   return exercise.some((entry) => entry.id === draft.id || (entry.date === draft.date && isRunActivity(entry.activity)));
@@ -26,14 +28,15 @@ function hasLoggedSuggestion(exercise: ExerciseEntry[], draft: ExerciseDraft) {
 export function Health() {
   const location = useLocation();
   const navigate = useNavigate();
-  const suggestedRun = (location.state as { plannedRun?: ExerciseDraft } | null)?.plannedRun;
-  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const { plannedRun: suggestedRun, sleep } = (location.state as { plannedRun?: ExerciseDraft; sleep?: TimeEntry["sleep"] } | null) ?? {};
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav(sleep?.wakeDay);
   const { items: allExercise, setItems: setAllExercise, loading, ready: exerciseReady, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
   const { items: allSteps, setItems: setAllSteps, ready: stepsReady, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
   const { items: targetDocs, setItems: setTargetDocs, ready: targetsReady, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
   const [editingEntry, setEditingEntry] = useState<ExerciseEntry | null>(null);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
+  const [sleepGoalDraft, setSleepGoalDraft] = useState<string | null>(null);
   const { save: saveGoalDraft, saving: savingGoal } = useSaveForm();
   const exerciseCard = useRef<HTMLDivElement>(null);
   const [finishedSuggestionKey, setFinishedSuggestionKey] = useState<string | null>(null);
@@ -95,8 +98,18 @@ export function Health() {
 
   async function saveGoal(e: React.FormEvent) {
     e.preventDefault();
-    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)]));
+    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)], { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
     if (saved) setEditingGoal(false);
+  }
+
+  async function saveSleepGoal(e: React.FormEvent) {
+    e.preventDefault();
+    const hours = Number(sleepGoalDraft);
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 16) return;
+    const saved = await saveGoalDraft(() => setTargetDocs((prev) => [
+      { ...DEFAULT_HEALTH_TARGETS, ...prev[0], sleepGoalHours: hours }, ...prev.slice(1),
+    ], { ifUnchanged: DEFAULT_HEALTH_TARGETS.id }));
+    if (saved) setSleepGoalDraft(null);
   }
 
   return (
@@ -146,10 +159,27 @@ export function Health() {
                   <Pencil className="size-3.5" /> Edit step goal
                 </Button>
               )}
+              {sleepGoalDraft !== null ? (
+                <form onSubmit={saveSleepGoal} className="mt-3 flex flex-wrap items-end gap-2">
+                  <label className="space-y-1 text-sm">
+                    Sleep target (hours)
+                    <Input autoFocus type="number" inputMode="decimal" min="0.1" max="16" step="any" required className="w-28" value={sleepGoalDraft} disabled={savingGoal} onChange={(e) => setSleepGoalDraft(e.target.value)} />
+                  </label>
+                  <Button type="submit" size="sm" disabled={savingGoal}>Save sleep target</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={savingGoal} onClick={() => setSleepGoalDraft(null)}>Cancel</Button>
+                </form>
+              ) : (
+                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" disabled={!targetsReady || savingGoal}
+                  onClick={() => setSleepGoalDraft(String(targets.sleepGoalHours ?? DEFAULT_SLEEP_GOAL_HOURS))}>
+                  <Pencil className="size-3.5" /> Edit sleep target
+                </Button>
+              )}
             </div>
           </>
         )}
       </Card>
+
+      <SleepCard date={viewDate} isToday={isToday} targetHours={targetsReady ? targets.sleepGoalHours ?? DEFAULT_SLEEP_GOAL_HOURS : null} initialEditId={sleep?.groupId} />
 
       <Card ref={exerciseCard} className="glass-panel scroll-mt-4 rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="p-0">
