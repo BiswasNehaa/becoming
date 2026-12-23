@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { shiftDate, todayId } from "../src/lib/dates";
 import type { ExerciseEntry } from "../src/lib/health";
-import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, planForDate } from "../src/lib/runningPlan";
+import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, planForDate, repeatRunningPlanWeek, undoRunningPlanRepeat } from "../src/lib/runningPlan";
 
 const start = DEFAULT_RUNNING_PLAN.startDate;
 const lookup = (offset: number, repeatedWeeks: number[] = []) =>
@@ -70,6 +70,38 @@ test("repeating the same week once and twice shifts later weeks; removing the la
   assert.equal(undone.week, 2);
   assert.equal(undone.weekStart, "2027-01-07");
   assert.deepEqual(repeats, [1, 1]);
+});
+
+test("undo removes an unused repeat without moving a repeat that has started or been logged", () => {
+  const plan = { ...DEFAULT_RUNNING_PLAN, repeatedWeeks: [1, 1] };
+  const firstRepeat = shiftDate(start, 7);
+  const secondRepeat = shiftDate(start, 14);
+  const undone = undoRunningPlanRepeat(plan, shiftDate(firstRepeat, 1), []);
+  assert.deepEqual(undone.repeatedWeeks, [1]);
+  assert.strictEqual(undoRunningPlanRepeat(undone, shiftDate(firstRepeat, 1), []), undone);
+  assert.strictEqual(undoRunningPlanRepeat(plan, firstRepeat, [
+    exercise("used-first", firstRepeat, "Walk"),
+    exercise("used-second", secondRepeat),
+  ]), plan);
+});
+
+test("Week 8 can restart long after completion without rewriting the completed part of the plan", () => {
+  const restartedOn = "2027-03-10";
+  const finished = planForDate(DEFAULT_RUNNING_PLAN, shiftDate(start, 55));
+  const restarted = repeatRunningPlanWeek(DEFAULT_RUNNING_PLAN, restartedOn);
+  assert.deepEqual(planForDate(restarted, shiftDate(start, 55)), finished);
+  assert.equal(planForDate(restarted, shiftDate(restartedOn, -1)).type, "complete");
+  const first = planForDate(restarted, restartedOn);
+  const run = planForDate(restarted, shiftDate(restartedOn, 1));
+  assert(first.type === "walk" && run.type === "run");
+  assert.equal(first.week, 8);
+  assert.equal(first.day, 1);
+  assert.equal(first.repeat, 1);
+  assert.equal(run.totalMinutes, 40);
+  assert.deepEqual(undoRunningPlanRepeat(restarted, restartedOn, []).finalWeekStarts, []);
+  assert.strictEqual(undoRunningPlanRepeat(restarted, restartedOn, [exercise("walk", restartedOn, "Walk")]), restarted);
+  const extended = repeatRunningPlanWeek(restarted, shiftDate(restartedOn, 2));
+  assert.deepEqual(extended.finalWeekStarts, [restartedOn, shiftDate(restartedOn, 7)]);
 });
 
 function exercise(id: string, date: string, activity = "Run"): ExerciseEntry {
