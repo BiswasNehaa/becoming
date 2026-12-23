@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { after, afterEach, before, test } from "node:test";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { createServer, type ViteDevServer } from "vite";
+
+import { applyCollectionChanges, type CollectionChanges, type WithId } from "../../src/lib/collectionChanges";
+
+type Row = WithId & Record<string, unknown>;
+let server: ViteDevServer;
+let browser: Browser;
+let base: string;
+const contexts: BrowserContext[] = [];
+
+before(async () => {
+  process.env.VITE_SUPABASE_URL = "";
+  process.env.VITE_SUPABASE_ANON_KEY = "";
+  server = await createServer({ envDir: false, server: { host: "127.0.0.1", port: 0 } });
+  await server.listen();
+  const address = server.httpServer?.address();
+  assert(address && typeof address === "object");
+  base = `http://127.0.0.1:${address.port}`;
+  const executablePath = process.env.TEST_BROWSER_EXECUTABLE;
+  browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
+});
+
+afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((context) => context.close()));
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function openApp(initial: Record<string, Row[]> = {}) {
+  const rows = new Map(Object.entries(initial));
+  const failedWrites = new Set<string>();
+  const writes: { collection: string; changes: CollectionChanges<Row> }[] = [];
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 820 },
+    timezoneId: "America/Los_Angeles",
+    serviceWorkers: "block",
+  });
+  contexts.push(context);
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== base) return route.abort();
+    const collection = /^\/api\/collections\/([\w-]+)$/.exec(url.pathname)?.[1];
+    if (!collection) return route.continue();
+    const current = rows.get(collection) ?? [];
+    if (route.request().method() === "PATCH") {
+      const changes = route.request().postDataJSON() as CollectionChanges<Row>;
+      writes.push({ collection, changes });
+      if (failedWrites.has(collection)) return route.fulfill({ status: 503, json: { error: "Test write unavailable" } });
+      const saved = applyCollectionChanges(current, changes);
+      rows.set(collection, saved);
+      await route.fulfill({ json: saved });
+    } else {
+      await route.fulfill({ json: current });
+    }
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  await page.clock.setFixedTime(new Date("2026-12-24T01:00:00+05:30"));
+  return { page, rows, failedWrites, writes };
+}
+
+async function setTimes(page: Page, start: string, end: string) {
+  await page.getByLabel("From", { exact: true }).fill(start);
+  await page.getByLabel("To", { exact: true }).fill(end);
+}
+
+function patchResponse(page: Page, collection: string) {
+  return page.waitForResponse((response) => response.url() === `${base}/api/collections/${collection}` && response.request().method() === "PATCH");
+}
+
+test("crossing 4 AM stays on the selected date and editing cannot move it", async () => {
+  const { page, rows } = await openApp();
+  await page.goto(base);
+  await setTimes(page, "03:00", "10:00");
+  await page.getByRole("button", { name: "Add entry", exact: true }).click();
+  await page.getByText("4am–10am", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
+
+  await page.getByRole("button", { name: "Edit entry", exact: true }).click();
+  await setTimes(page, "02:00", "03:00");
+  const edit = patchResponse(page, "time_entries");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  assert((await edit).ok());
+  assert.equal(rows.get("time_entries")?.[0].date, "2026-12-23");
+
+  await page.getByRole("button", { name: "Add entry", exact: true }).waitFor();
+  await setTimes(page, "01:00", "04:00");
+  await page.getByRole("button", { name: "Add entry", exact: true }).click();
+  await page.getByText("1am–4am", { exact: true }).waitFor();
+  assert.equal(rows.get("time_entries")?.find((row) => row.startMin === 60)?.date, "2026-12-24");
+});
+
+test("a failed calendar save keeps the dialog and its draft open", async () => {
+  const { page, failedWrites, rows } = await openApp();
+  failedWrites.add("calendar_events");
+  await page.goto(`${base}/calendar`);
+  await page.getByRole("button", { name: "Add event", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByPlaceholder("Team meeting");
+  await title.fill("Keep this event");
+  await dialog.getByRole("button", { name: "Add event", exact: true }).click();
+  await dialog.getByText(/Couldn't save calendar events/).waitFor();
+  assert.equal(await title.inputValue(), "Keep this event");
+  failedWrites.delete("calendar_events");
+  await dialog.getByRole("button", { name: "Add event", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(rows.get("calendar_events")?.[0].title, "Keep this event");
+});
+
+test("failed reminder markers are retried without another notification, including after reload", async () => {
+  const { page, failedWrites, rows } = await openApp({ reminders: [{ id: "reminder", label: "Take a break", time: "00:00" }] });
+  failedWrites.add("reminders");
+  await page.addInitScript(`
+    let delivered = 0;
+    window.Notification = function () { delivered++; };
+    window.Notification.permission = "granted";
+    Object.defineProperty(window, "deliveredForTest", { get: () => delivered });
+  `);
+  await page.clock.install({ time: new Date("2026-12-24T01:00:00+05:30") });
+  await page.goto(`${base}/reminders`);
+  await page.getByText(/Couldn't save reminders/).waitFor();
+  assert.equal(await page.evaluate("window.deliveredForTest"), 1);
+  const retry = patchResponse(page, "reminders");
+  await page.clock.fastForward(31_000);
+  assert.equal((await retry).status(), 503);
+  assert.equal(await page.evaluate("window.deliveredForTest"), 1);
+
+  await page.reload();
+  await page.getByText(/Couldn't save reminders/).waitFor();
+  assert.equal(await page.evaluate("window.deliveredForTest"), 0);
+  failedWrites.delete("reminders");
+  const recover = patchResponse(page, "reminders");
+  await page.clock.fastForward(31_000);
+  assert((await recover).ok());
+  assert.equal(rows.get("reminders")?.[0].lastNotifiedDate, "2026-12-24");
+  assert.equal(await page.evaluate("window.deliveredForTest"), 0);
+});
+
+test("Quick log discard after a partial save keeps only the items already saved", async () => {
+  const { page, failedWrites, rows } = await openApp();
+  failedWrites.add("water_entries");
+  await page.goto(`${base}/quick-log`);
+  const input = page.locator("textarea");
+  await input.fill(JSON.stringify({ todos: [{ text: "Saved task" }], water: [{ date: "2026-12-23", ml: 250 }] }));
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  assert.equal(rows.has("todos"), false);
+  await page.getByRole("button", { name: "Save 2 items", exact: true }).click();
+  await page.getByRole("button", { name: "Retry save", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  assert.equal(await input.inputValue(), "");
+  assert.equal(rows.get("todos")?.[0].text, "Saved task");
+  assert.equal(rows.has("water_entries"), false);
+  assert.equal(await page.getByRole("button", { name: "Retry save", exact: true }).count(), 0);
+});
+
+test("a failed reading session can be retried after reload without another book update", async () => {
+  const { page, failedWrites, rows, writes } = await openApp();
+  failedWrites.add("books");
+  failedWrites.add("reading_sessions");
+  await page.goto(`${base}/reading`);
+  await page.getByPlaceholder("The Creative Act").fill("Test book");
+  await page.locator('input[type="number"]').nth(1).fill("12");
+  await page.getByRole("button", { name: "Add book", exact: true }).click();
+  await page.getByText(/Couldn't save books/).waitFor();
+  assert.equal(await page.getByPlaceholder("The Creative Act").inputValue(), "Test book");
+  assert.equal(writes.some((write) => write.collection === "reading_sessions"), false);
+  failedWrites.delete("books");
+  await page.getByRole("button", { name: "Add book", exact: true }).click();
+  await page.getByText(/Couldn't save reading sessions/).waitFor();
+  assert.equal(rows.get("books")?.[0].currentPage, 12);
+  const attempted = writes.find((write) => write.collection === "reading_sessions")?.changes.upserts[0];
+  assert(attempted);
+  assert.equal(attempted.pagesRead, 12);
+
+  await page.reload();
+  failedWrites.delete("reading_sessions");
+  await page.getByRole("button", { name: "Retry reading sessions", exact: true }).click();
+  await page.getByRole("button", { name: "Retry reading sessions", exact: true }).waitFor({ state: "hidden" });
+  assert.deepEqual(rows.get("reading_sessions"), [attempted]);
+  const bookWrites = writes.filter((write) => write.collection === "books");
+  assert.equal(bookWrites.length, 2);
+  assert.equal(bookWrites[0].changes.upserts[0].id, bookWrites[1].changes.upserts[0].id);
+});
+
+test("running fields, failure recovery, and the linked focus work at 360px in both themes", async () => {
+  const { page, failedWrites, rows } = await openApp({
+    practices: [{ id: "movement", label: "Physical Activity", color: "#78a176", icon: "footprints", isFocus: true, targetMinutes: 25 }],
+  });
+  failedWrites.add("exercise_entries");
+  await page.goto(`${base}/health`);
+  await page.getByLabel("Activity", { exact: true }).fill("Run");
+  await page.getByLabel("Distance (km)", { exact: true }).fill("5");
+  await page.getByLabel("Total minutes", { exact: true }).fill("30");
+  await page.getByLabel("Effort (1–10)", { exact: true }).fill("7");
+  await page.getByLabel("Run min / interval", { exact: true }).fill("1");
+  await page.getByLabel("Walk min / interval", { exact: true }).fill("2");
+  await page.getByLabel("Repeats", { exact: true }).fill("6");
+  await page.getByText("Pace: 6:00 /km", { exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+  await page.getByText(/Couldn't save exercise entries/).waitFor();
+  assert.equal(await page.getByLabel("Distance (km)", { exact: true }).inputValue(), "5");
+  assert.equal(await page.getByLabel("Repeats", { exact: true }).inputValue(), "6");
+  failedWrites.delete("exercise_entries");
+  await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+  await page.getByText("5 km · 6:00 /km · Effort 7/10", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit exercise", exact: true }).click();
+  assert.equal(await page.getByLabel("Walk min / interval", { exact: true }).inputValue(), "2");
+  await page.getByLabel("Distance (km)", { exact: true }).fill("6");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText("6 km · 5:00 /km · Effort 7/10", { exact: true }).waitFor();
+  assert.equal(rows.get("exercise_entries")?.length, 1);
+
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+    const viewport = await page.evaluate(() => ({
+      width: window.innerWidth,
+      dark: document.documentElement.classList.contains("dark"),
+      overflow: [...document.querySelectorAll("main .glass-panel")].some((card) => card.getBoundingClientRect().right > window.innerWidth),
+    }));
+    assert.deepEqual(viewport, { width: 360, dark: theme === "dark", overflow: false });
+  }
+
+  await page.goto(base);
+  await page.getByText("Scheduled 1 · Done 1", { exact: true }).waitFor();
+  await page.getByText("1/7", { exact: true }).waitFor();
+  assert.equal(rows.has("time_entries"), false);
+
+  await page.goto(`${base}/health`);
+  await page.getByRole("button", { name: "Delete exercise", exact: true }).click();
+  await page.getByText(/Nothing logged yet/).waitFor();
+  await page.getByRole("button", { name: "Previous day", exact: true }).click();
+  await page.getByLabel("Activity", { exact: true }).fill("Run");
+  const backdated = patchResponse(page, "exercise_entries");
+  await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+  assert((await backdated).ok());
+  assert.equal(rows.get("exercise_entries")?.[0].date, "2026-12-22");
+  assert.equal(rows.get("exercise_entries")?.[0].run, undefined);
+
+  await page.goto(base);
+  await page.getByText("Scheduled 1 · Done 0", { exact: true }).waitFor();
+});
