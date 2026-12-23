@@ -275,6 +275,21 @@ test("running fields, failure recovery, and the linked focus work at 360px in bo
   await page.getByText("Scheduled 1 · Done 0", { exact: true }).waitFor();
 });
 
+test("an old run with an unlisted source still loads, shows it, and keeps it on edit", async () => {
+  const old = { id: "synced", date: "2026-12-23", activity: "Run", durationMin: 30, caloriesBurned: 0, run: { distanceKm: 5, source: "Garmin" } };
+  const plain = { id: "plain", date: "2026-12-23", activity: "Run", durationMin: 20, caloriesBurned: 0 };
+  const { page, rows } = await openApp({ exercise_entries: [old, plain] });
+  await page.goto(`${base}/health`);
+  await page.getByText("5 km · 6:00 /km · via Garmin", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit exercise", exact: true }).first().click();
+  assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "Garmin");
+  await page.getByLabel("Total minutes", { exact: true }).fill("25");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText("5 km · 5:00 /km · via Garmin", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "synced")?.run, { distanceKm: 5, source: "Garmin" });
+  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "plain"), plain);
+});
+
 test("the running plan keeps a failed start-date draft, persists repeats, and never edits logged runs", async () => {
   const runs = [{ id: "logged-run", date: "2026-12-23", activity: "Run", durationMin: 28, caloriesBurned: 0 }];
   const { page, rows, writes, failedWrites } = await openApp({ exercise_entries: runs });
@@ -514,19 +529,4 @@ test("an unsupported start date cannot be saved and an invalid stored date can b
   await page.getByText("Week 1 of 8 · Day 1 of 7", { exact: true }).waitFor();
   assert.equal(rows.get("running_plan")?.[0].startDate, "2026-12-23");
   assert.deepEqual(rows.get("running_plan")?.[0].repeatedWeeks, [1]);
-});
-
-test("an old run with an unlisted source still loads, shows it, and keeps it on edit", async () => {
-  const old = { id: "synced", date: "2026-12-23", activity: "Run", durationMin: 30, caloriesBurned: 0, run: { distanceKm: 5, source: "Garmin" } };
-  const plain = { id: "plain", date: "2026-12-23", activity: "Run", durationMin: 20, caloriesBurned: 0 };
-  const { page, rows } = await openApp({ exercise_entries: [old, plain] });
-  await page.goto(`${base}/health`);
-  await page.getByText("5 km · 6:00 /km · via Garmin", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Edit exercise", exact: true }).first().click();
-  assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "Garmin");
-  await page.getByLabel("Total minutes", { exact: true }).fill("25");
-  await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await page.getByText("5 km · 5:00 /km · via Garmin", { exact: true }).waitFor();
-  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "synced")?.run, { distanceKm: 5, source: "Garmin" });
-  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "plain"), plain);
 });
