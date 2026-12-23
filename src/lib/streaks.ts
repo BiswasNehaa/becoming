@@ -1,15 +1,9 @@
-import { todayId } from "@/lib/store";
+import { shiftDate, todayId } from "@/lib/dates";
 import type { TimeEntry } from "@/lib/types";
 
 /** Last `count` date ids, oldest first, ending today. */
-export function lastDateIds(count: number, from = new Date()): string[] {
-  const ids: string[] = [];
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(from);
-    d.setDate(from.getDate() - i);
-    ids.push(todayId(d));
-  }
-  return ids;
+export function lastDateIds(count: number, ending = todayId()): string[] {
+  return Array.from({ length: count }, (_, i) => shiftDate(ending, i - count + 1));
 }
 
 export type CategoryStreak = {

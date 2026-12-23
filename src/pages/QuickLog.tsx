@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { applyCollectionChanges, type WithId } from "@/lib/collectionChanges";
 import { buildChatPrompt, buildQuickLogPlan, type QuickLogPlan } from "@/lib/quickLog";
 import { DEFAULT_TARGETS, type FoodEntry, type NutritionTargets, type WaterEntry } from "@/lib/nutrition";
 import type { ExerciseEntry, StepsLog } from "@/lib/health";
@@ -14,59 +15,79 @@ import { useCollection } from "@/lib/store";
 import type { TodoItem } from "@/lib/todos";
 import type { TimeEntry } from "@/lib/types";
 
+function merge<T extends WithId>(upserts: T[]) {
+  return (prev: T[]) => applyCollectionChanges(prev, { upserts, removedIds: [] });
+}
+
 export function QuickLog() {
-  const { items: practices } = useCollection<Practice>("practices");
-  const { items: books, setItems: setBooks, syncError: booksErr } = useCollection<Book>("books");
-  const { items: entries, setItems: setEntries, syncError: entriesErr } = useCollection<TimeEntry>("time_entries");
-  const { items: targetDocs } = useCollection<NutritionTargets>("nutrition_targets");
-  const { setItems: setFood, syncError: foodErr } = useCollection<FoodEntry>("food_entries");
-  const { setItems: setSteps, syncError: stepsErr } = useCollection<StepsLog>("steps_logs");
-  const { setItems: setExercise, syncError: exerciseErr } = useCollection<ExerciseEntry>("exercise_entries");
-  const { setItems: setWater, syncError: waterErr } = useCollection<WaterEntry>("water_entries");
-  const { setItems: setTodos, syncError: todosErr } = useCollection<TodoItem>("todos");
-  const { setItems: setSessions, syncError: sessionsErr } = useCollection<ReadingSession>("reading_sessions");
+  const practices = useCollection<Practice>("practices");
+  const books = useCollection<Book>("books");
+  const entries = useCollection<TimeEntry>("time_entries");
+  const targetDocs = useCollection<NutritionTargets>("nutrition_targets");
+  const food = useCollection<FoodEntry>("food_entries");
+  const steps = useCollection<StepsLog>("steps_logs");
+  const exercise = useCollection<ExerciseEntry>("exercise_entries");
+  const water = useCollection<WaterEntry>("water_entries");
+  const todos = useCollection<TodoItem>("todos");
+  const sessions = useCollection<ReadingSession>("reading_sessions");
+  const collections = [practices, books, entries, targetDocs, food, steps, exercise, water, todos, sessions];
+  const ready = collections.every((collection) => collection.ready);
 
   const [text, setText] = useState("");
   const [plan, setPlan] = useState<QuickLogPlan | null>(null);
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
-  const targets = { ...DEFAULT_TARGETS, ...targetDocs[0] };
+  const targets = { ...DEFAULT_TARGETS, ...targetDocs.items[0] };
 
   async function copyPrompt() {
-    await navigator.clipboard.writeText(buildChatPrompt(practices, books, targets));
+    await navigator.clipboard.writeText(buildChatPrompt(practices.items, books.items, targets));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
 
   function preview() {
+    if (!ready || saving) return;
     setSaved(false);
-    setPlan(buildQuickLogPlan(text, { practices, books, existingEntries: entries }));
+    setSaveFailed(false);
+    setPlan(buildQuickLogPlan(text, { practices: practices.items, books: books.items, existingEntries: entries.items }));
   }
 
-  function save() {
-    if (!plan || plan.errors.length > 0) return;
-    if (plan.timeEntries.length) setEntries((prev) => [...prev, ...plan.timeEntries]);
-    if (plan.food.length) setFood((prev) => [...prev, ...plan.food]);
-    if (plan.steps.length) setSteps((prev) => [...prev.filter((s) => !plan.steps.some((n) => n.date === s.date)), ...plan.steps]);
-    if (plan.exercise.length) setExercise((prev) => [...prev, ...plan.exercise]);
-    if (plan.water.length) setWater((prev) => [...prev, ...plan.water]);
-    if (plan.todos.length) setTodos((prev) => [...prev, ...plan.todos]);
+  async function save() {
+    if (!ready || saving || !plan || plan.errors.length > 0) return;
+    setSaving(true);
+    const writes: Promise<boolean>[] = [];
+    if (plan.timeEntries.length) writes.push(entries.setItems(merge(plan.timeEntries)));
+    if (plan.food.length) writes.push(food.setItems(merge(plan.food)));
+    if (plan.steps.length) writes.push(steps.setItems((prev) => {
+      const removedIds = prev.filter((s) => plan.steps.some((n) => n.date === s.date && n.id !== s.id)).map((s) => s.id);
+      return applyCollectionChanges(prev, { upserts: plan.steps, removedIds });
+    }));
+    if (plan.exercise.length) writes.push(exercise.setItems(merge(plan.exercise)));
+    if (plan.water.length) writes.push(water.setItems(merge(plan.water)));
+    if (plan.todos.length) writes.push(todos.setItems(merge(plan.todos)));
     if (plan.bookUpdates.length) {
-      setBooks((prev) =>
+      const booksSaved = await books.setItems((prev) =>
         prev.map((b) => {
           const u = plan.bookUpdates.find((x) => x.id === b.id);
           return u ? { ...b, currentPage: u.currentPage, status: u.status ?? b.status } : b;
         }),
       );
+      writes.push(Promise.resolve(booksSaved));
+      if (booksSaved && plan.sessions.length) writes.push(sessions.setItems(merge(plan.sessions)));
     }
-    if (plan.sessions.length) setSessions((prev) => [...prev, ...plan.sessions]);
+    const results = await Promise.all(writes);
+    setSaving(false);
+    setSaveFailed(results.some((result) => !result));
+    if (results.some((result) => !result)) return;
     setSaved(true);
     setPlan(null);
     setText("");
   }
 
-  const syncError = booksErr ?? entriesErr ?? foodErr ?? stepsErr ?? exerciseErr ?? waterErr ?? todosErr ?? sessionsErr;
+  const syncError = collections.find((collection) => collection.syncError)?.syncError ?? null;
 
   return (
     <div className="subtle-rise space-y-5">
@@ -81,7 +102,7 @@ export function QuickLog() {
           </p>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <Button type="button" variant="outline" onClick={copyPrompt}>
+          <Button type="button" variant="outline" onClick={copyPrompt} disabled={!practices.ready || !books.ready || !targetDocs.ready}>
             {copied ? <Check className="size-4" /> : <ClipboardCopy className="size-4" />} {copied ? "Copied" : "Copy the prompt"}
           </Button>
         </CardContent>
@@ -93,11 +114,12 @@ export function QuickLog() {
           <p className="text-sm text-muted-foreground">Nothing is saved until you check the preview and press Save.</p>
         </CardHeader>
         <CardContent className="space-y-3 p-0 pt-4">
-          <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder='{ "time": [ ... ], "food": [ ... ] }' className="min-h-40 font-mono text-xs" />
-          <Button type="button" onClick={preview} disabled={!text.trim()}>
+          <Textarea value={text} onChange={(e) => { setText(e.target.value); setPlan(null); setSaved(false); }} disabled={saving || saveFailed} placeholder='{ "time": [ ... ], "food": [ ... ] }' className="min-h-40 font-mono text-xs" />
+          <Button type="button" onClick={preview} disabled={!ready || saving || saveFailed || !text.trim()}>
             Preview
           </Button>
           {saved && <p className="text-sm text-sage">Saved. It&rsquo;s in your timeline, streaks and reviews now.</p>}
+          {saveFailed && <p role="alert" className="text-sm text-destructive">Some items may have saved. Retry this preview to finish without adding duplicates.</p>}
 
           {plan && (
             <div className="space-y-3 rounded-2xl bg-accent/30 p-4">
@@ -123,8 +145,8 @@ export function QuickLog() {
                 </ul>
               )}
               {plan.errors.length === 0 && (
-                <Button type="button" onClick={save}>
-                  Save {plan.summary.length} item{plan.summary.length === 1 ? "" : "s"}
+                <Button type="button" onClick={save} disabled={!ready || saving}>
+                  {saving ? "Saving…" : saveFailed ? "Retry save" : `Save ${plan.summary.length} item${plan.summary.length === 1 ? "" : "s"}`}
                 </Button>
               )}
             </div>

@@ -5,13 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { PRACTICE_ICONS, type Practice } from "@/lib/practices";
 
-export function QuickAddDialog({ practices, onQuickAdd }: { practices: Practice[]; onQuickAdd: (practiceId: string) => void }) {
+export function QuickAddDialog({ practices, onQuickAdd, disabled }: { practices: Practice[]; onQuickAdd: (practiceId: string) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="gap-1.5">
+        <Button className="gap-1.5 px-2.5 sm:px-4" disabled={disabled}>
           <Plus className="size-4" /> Quick add
         </Button>
       </DialogTrigger>

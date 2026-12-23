@@ -10,14 +10,14 @@ import { emptyReflection, type DailyReflection } from "@/lib/reflections";
 
 export function Reflections() {
   const { viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
-  const { items, setItems, loading, syncError } = useCollection<DailyReflection>("reflections");
+  const { items, setItems, loading, ready, syncError } = useCollection<DailyReflection>("reflections");
 
   const reflection = useMemo(() => items.find((r) => r.date === viewDate) ?? emptyReflection(viewDate), [items, viewDate]);
 
   function save(next: DailyReflection) {
-    setItems((prev) => {
+    return setItems((prev) => {
       const exists = prev.some((r) => r.date === next.date);
-      return exists ? prev.map((r) => (r.date === next.date ? next : r)) : [...prev, next];
+      return exists ? prev.map((r) => (r.date === next.date ? { ...r, ...next, id: r.id } : r)) : [...prev, next];
     });
   }
 
@@ -30,7 +30,7 @@ export function Reflections() {
         <p className="mb-6 max-w-xl text-sm leading-6 text-muted-foreground">
           A short reflection keeps the log useful without turning the day into a grade.
         </p>
-        {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : <ReflectionForm reflection={reflection} onSave={save} />}
+        {loading ? <p className="text-sm text-muted-foreground">Loading…</p> : ready && <ReflectionForm key={viewDate} reflection={reflection} onSave={save} />}
       </Card>
     </div>
   );

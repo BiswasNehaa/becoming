@@ -26,11 +26,13 @@ import { useDayNav } from "@/hooks/useDayNav";
 import { useNutritionLinkedStreaks } from "@/hooks/useNutritionLinkedStreaks";
 import { usePractices } from "@/hooks/usePractices";
 import { CATEGORIES } from "@/lib/categories";
+import { applyCollectionChanges } from "@/lib/collectionChanges";
+import { dayIdAt, kolkataClock, shiftDate } from "@/lib/dates";
 import { DEFAULT_TARGETS, type FoodEntry, type NutritionTargets } from "@/lib/nutrition";
 import { practiceToCategory } from "@/lib/practices";
 import { computeOverallDayStreak } from "@/lib/streaks";
-import { makeId, todayId, useCollection } from "@/lib/store";
-import { formatDuration, unaccountedMinutes } from "@/lib/timeMath";
+import { makeId, useCollection } from "@/lib/store";
+import { entriesByTrackingDay, formatDuration, MINUTES_IN_DAY, splitCalendarBlock, unaccountedMinutes } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 function progressStatus(pct: number): { label: string; tone: string } {
@@ -40,35 +42,35 @@ function progressStatus(pct: number): { label: string; tone: string } {
 }
 
 export function Dashboard() {
-  const { viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
-  const { items: allEntries, setItems: setAllEntries, loading, syncError: entriesSyncError } = useCollection<TimeEntry>("time_entries");
-  const { practices, addPractice, removePractice, updatePractice, syncError: practicesSyncError } = usePractices();
-  const { items: food } = useCollection<FoodEntry>("food_entries");
-  const { items: nutritionTargetDocs } = useCollection<NutritionTargets>("nutrition_targets");
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const { items: allEntries, setItems: setAllEntries, loading, ready: entriesReady, syncError: entriesSyncError } = useCollection<TimeEntry>("time_entries");
+  const { practices, addPractice, removePractice, updatePractice, ready: practicesReady, syncError: practicesSyncError } = usePractices();
+  const { items: food, ready: foodReady } = useCollection<FoodEntry>("food_entries");
+  const { items: nutritionTargetDocs, ready: targetsReady } = useCollection<NutritionTargets>("nutrition_targets");
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
 
   const nutritionTargets = { ...DEFAULT_TARGETS, ...nutritionTargetDocs[0] };
-  useNutritionLinkedStreaks(practices, food, nutritionTargets, setAllEntries);
+  useNutritionLinkedStreaks(entriesReady && practicesReady && foodReady && targetsReady, today, practices, food, nutritionTargets, setAllEntries);
 
   const allCategories = useMemo(() => [...CATEGORIES, ...practices.map(practiceToCategory)], [practices]);
-  const dayEntries = useMemo(() => allEntries.filter((e) => e.date === viewDate), [allEntries, viewDate]);
+  const trackingEntries = useMemo(() => entriesByTrackingDay(allEntries), [allEntries]);
+  const dayEntries = useMemo(() => trackingEntries.filter((e) => e.date === viewDate), [trackingEntries, viewDate]);
+  const todayEntries = isToday ? dayEntries : trackingEntries.filter((e) => e.date === today);
   const unaccounted = unaccountedMinutes(dayEntries);
 
   const practicesDoneToday = practices.filter((p) => dayEntries.some((e) => e.categoryId === p.id)).length;
   const progressPct = practices.length > 0 ? Math.round((practicesDoneToday / practices.length) * 100) : 0;
   const focusPractices = useMemo(() => practices.filter((p) => p.isFocus), [practices]);
   const focusDoneToday = focusPractices.filter((p) => {
-    const minutes = dayEntries.filter((e) => e.categoryId === p.id).reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
+    const minutes = todayEntries.filter((e) => e.categoryId === p.id).reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
     return focusStatus(minutes, p.targetMinutes).label === "complete" || (!p.targetMinutes && minutes > 0);
   }).length;
-  const overallStreak = useMemo(() => computeOverallDayStreak(practices.map((p) => p.id), allEntries), [practices, allEntries]);
+  const overallStreak = computeOverallDayStreak(practices.map((p) => p.id), trackingEntries);
 
-  function saveEntry(entry: TimeEntry) {
-    setAllEntries((prev) => {
-      const exists = prev.some((e) => e.id === entry.id);
-      return exists ? prev.map((e) => (e.id === entry.id ? entry : e)) : [...prev, entry];
-    });
-    setEditingEntry(null);
+  async function saveEntry(blocks: TimeEntry[]) {
+    const saved = await setAllEntries((prev) => applyCollectionChanges(prev, { upserts: blocks, removedIds: [] }));
+    if (saved) setEditingEntry(null);
+    return saved;
   }
 
   function deleteEntry(id: string) {
@@ -77,10 +79,13 @@ export function Dashboard() {
   }
 
   function quickAdd(practiceId: string) {
-    const now = new Date();
-    const end = now.getHours() * 60 + now.getMinutes();
-    const start = Math.max(0, end - 30);
-    saveEntry({ id: makeId(), date: todayId(), startMin: start, endMin: end, categoryId: practiceId });
+    const { date, minute } = kolkataClock();
+    const crossesMidnight = minute < 30;
+    const endMin = crossesMidnight ? MINUTES_IN_DAY + minute : minute;
+    void saveEntry(splitCalendarBlock({
+      id: makeId(), date: crossesMidnight ? shiftDate(date, -1) : date,
+      startMin: endMin - 30, endMin, categoryId: practiceId,
+    }, makeId));
   }
 
   const status = progressStatus(progressPct);
@@ -88,18 +93,18 @@ export function Dashboard() {
   return (
     <div className="subtle-rise space-y-5">
       <HeaderSlot>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/60 px-3 py-2 text-sm font-medium">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/60 px-2 py-2 text-sm font-medium sm:px-3">
           <Flame className="size-4 text-amber" /> {overallStreak.current}-day <span className="hidden text-muted-foreground sm:inline">consistency</span>
         </span>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/60 px-3 py-2 text-sm font-medium">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/60 px-2 py-2 text-sm font-medium sm:px-3">
           <Trophy className="size-4 text-violet" /> {overallStreak.best}-day <span className="hidden text-muted-foreground md:inline">best</span>
         </span>
-        <QuickAddDialog practices={practices} onQuickAdd={quickAdd} />
+        <QuickAddDialog practices={practices} onQuickAdd={quickAdd} disabled={!entriesReady || !practicesReady} />
       </HeaderSlot>
 
       <SyncErrorBanner error={entriesSyncError ?? practicesSyncError} />
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
           <CardHeader className="flex-row items-center justify-between p-0 pb-4 space-y-0">
             <CardTitle className="font-display text-lg font-semibold">Today&rsquo;s focus</CardTitle>
@@ -112,13 +117,10 @@ export function Dashboard() {
           <CardContent className="p-0">
             <TodayFocusList
               practices={practices}
-              dayEntries={dayEntries}
+              dayEntries={todayEntries}
               onSetFocus={(id, targetMinutes) => updatePractice(id, { isFocus: true, targetMinutes })}
               onUnsetFocus={(id) => updatePractice(id, { isFocus: false })}
-              onCreateFocus={(label, targetMinutes) => {
-                const created = addPractice(label, "sparkles", targetMinutes);
-                updatePractice(created.id, { isFocus: true });
-              }}
+              onCreateFocus={(label, targetMinutes) => addPractice(label, "sparkles", { targetMinutes, isFocus: true })}
             />
           </CardContent>
         </Card>
@@ -133,7 +135,7 @@ export function Dashboard() {
         </Card>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
           <DayNavHeader label={label} isToday={isToday} onPrev={goPrev} onNext={goNext} onToday={goToday} />
 
@@ -162,25 +164,31 @@ export function Dashboard() {
           </CardHeader>
           <CardContent className="p-0 pt-4">
             <EntryForm
-              date={viewDate}
-              existingEntries={dayEntries}
+              key={editingEntry?.id ?? viewDate}
+              date={editingEntry ? dayIdAt(editingEntry.date, editingEntry.startMin) : viewDate}
+              dayEntries={dayEntries}
+              existingEntries={allEntries}
+              disabled={!entriesReady || !practicesReady}
               editingEntry={editingEntry}
               categories={allCategories}
               onSave={saveEntry}
               onCancelEdit={() => setEditingEntry(null)}
-              onAddCategory={(label) => practiceToCategory(addPractice(label, "sparkles"))}
+              onAddCategory={async (label) => {
+                const practice = await addPractice(label, "sparkles");
+                return practice && practiceToCategory(practice);
+              }}
             />
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
           <CardHeader className="p-0">
             <CardTitle className="font-display text-lg font-semibold">Entries</CardTitle>
           </CardHeader>
           <CardContent className="p-0 pt-4">
-            <EntryList entries={dayEntries} categories={allCategories} onEdit={setEditingEntry} onDelete={deleteEntry} />
+            <EntryList entries={dayEntries} categories={allCategories} onEdit={(entry) => setEditingEntry(allEntries.find((original) => original.id === entry.id) ?? null)} onDelete={deleteEntry} />
           </CardContent>
         </Card>
 
@@ -194,7 +202,7 @@ export function Dashboard() {
         </Card>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none lg:col-span-2">
           <div className="flex items-center justify-between">
             <p className="text-xs uppercase tracking-widest text-muted-foreground">Daily progress</p>
@@ -224,7 +232,7 @@ export function Dashboard() {
         </Card>
 
         <div className="lg:col-span-3">
-          <InsightBanner practices={practices} entries={allEntries} />
+          <InsightBanner practices={practices} entries={trackingEntries} />
         </div>
       </div>
 
@@ -242,13 +250,19 @@ export function Dashboard() {
           <p className="text-sm text-muted-foreground">Last 21 days, and this week&rsquo;s count &mdash; built from the log, no separate check-in needed.</p>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <StreakBoard entries={allEntries} practices={practices} onAddPractice={addPractice} onRemovePractice={removePractice} onToggleLearning={(id, value) => updatePractice(id, { countsAsLearning: value })} />
+          <StreakBoard
+            entries={trackingEntries}
+            practices={practices}
+            onAddPractice={(label, icon, nutritionLinked) => addPractice(label, icon, { nutritionLinked })}
+            onRemovePractice={removePractice}
+            onToggleLearning={(id, value) => updatePractice(id, { countsAsLearning: value })}
+          />
         </CardContent>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <WeeklyReportCard practices={practices} entries={allEntries} />
-        <PersonalScoreCard practices={practices} entries={allEntries} />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <WeeklyReportCard practices={practices} entries={trackingEntries} />
+        <PersonalScoreCard practices={practices} entries={trackingEntries} />
       </div>
     </div>
   );

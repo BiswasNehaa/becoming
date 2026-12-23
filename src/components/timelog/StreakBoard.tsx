@@ -16,7 +16,7 @@ export function StreakBoard({
 }: {
   entries: TimeEntry[];
   practices: Practice[];
-  onAddPractice: (label: string, icon: PracticeIconKey, targetMinutes?: number, nutritionLinked?: boolean) => void;
+  onAddPractice: (label: string, icon: PracticeIconKey, nutritionLinked?: boolean) => void;
   onRemovePractice: (id: string) => void;
   onToggleLearning: (id: string, value: boolean) => void;
 }) {
@@ -27,7 +27,7 @@ export function StreakBoard({
     <div>
       <PracticeManager
         practices={practices}
-        onAdd={(label, icon, nutritionLinked) => onAddPractice(label, icon, undefined, nutritionLinked)}
+        onAdd={onAddPractice}
         onRemove={onRemovePractice}
         onToggleLearning={onToggleLearning}
       />

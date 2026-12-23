@@ -4,8 +4,11 @@ import { Calendar, Check, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
+import { useTodayId } from "@/hooks/useTodayId";
 import type { CalendarEvent } from "@/lib/calendarEvents";
+import { dayIdAt } from "@/lib/dates";
 import { makeId, todayId, useCollection } from "@/lib/store";
+import { timeStringToMinutes } from "@/lib/timeMath";
 import { PRIORITIES, sortByPriority, type Priority, type TodoItem } from "@/lib/todos";
 import { cn } from "@/lib/utils";
 
@@ -15,28 +18,30 @@ function nextPriority(current: Priority | undefined): Priority | undefined {
 }
 
 export function TodoList() {
-  const { items, setItems, loading, syncError } = useCollection<TodoItem>("todos");
+  const { items, setItems, loading, ready, syncError } = useCollection<TodoItem>("todos");
   const { items: events } = useCollection<CalendarEvent>("calendar_events");
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<Priority | undefined>(undefined);
 
-  const today = todayId();
+  const today = useTodayId();
   const open = sortByPriority(items.filter((t) => !t.done));
   const doneToday = items.filter((t) => t.done && t.completedDate === today);
-  const todayEvents = events.filter((e) => e.date === today).sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const todayEvents = events.filter((e) => (e.time ? dayIdAt(e.date, timeStringToMinutes(e.time)) : e.date) === today)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
 
-  function addTodo(e: React.FormEvent) {
+  async function addTodo(e: React.FormEvent) {
     e.preventDefault();
     if (!text.trim()) return;
-    const next: TodoItem = { id: makeId(), text: text.trim(), done: false, createdDate: today, priority };
-    setItems((prev) => [...prev, next]);
+    const next: TodoItem = { id: makeId(), text: text.trim(), done: false, createdDate: todayId(), priority };
+    if (!await setItems((prev) => [...prev, next])) return;
     setText("");
     setPriority(undefined);
   }
 
   function toggle(id: string) {
+    const completedDate = todayId();
     setItems((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, done: !t.done, completedDate: !t.done ? today : undefined } : t)),
+      prev.map((t) => (t.id === id ? { ...t, done: !t.done, completedDate: !t.done ? completedDate : undefined } : t)),
     );
   }
 
@@ -76,7 +81,7 @@ export function TodoList() {
             </button>
           ))}
         </div>
-        <Button type="submit" size="icon" aria-label="Add to-do">
+        <Button type="submit" size="icon" aria-label="Add to-do" disabled={!ready}>
           <Plus className="size-4" />
         </Button>
       </form>

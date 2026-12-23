@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CATEGORIES, type Category } from "@/lib/categories";
+import { DAY_START_MIN, formatDateId } from "@/lib/dates";
 import { makeId } from "@/lib/store";
-import { findOverlap, minutesToTimeString, MINUTES_IN_DAY, timeStringToMinutes } from "@/lib/timeMath";
+import { calendarDateForBlock, findOverlap, isNutritionMarker, minutesToTimeString, MINUTES_IN_DAY, splitCalendarBlock, timeStringToMinutes } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 const ADD_CATEGORY = "__add_category__";
@@ -17,12 +18,14 @@ const ADD_CATEGORY = "__add_category__";
 function nextStartMinutes(entries: TimeEntry[]): number {
   if (entries.length === 0) return 9 * 60;
   const latestEnd = Math.max(...entries.map((e) => e.endMin));
-  return Math.min(latestEnd, MINUTES_IN_DAY - 1);
+  return latestEnd < MINUTES_IN_DAY + DAY_START_MIN ? latestEnd : 9 * 60;
 }
 
 export function EntryForm({
   date,
+  dayEntries,
   existingEntries,
+  disabled,
   editingEntry,
   categories,
   onSave,
@@ -30,49 +33,40 @@ export function EntryForm({
   onAddCategory,
 }: {
   date: string;
+  dayEntries: TimeEntry[];
   existingEntries: TimeEntry[];
+  disabled: boolean;
   editingEntry: TimeEntry | null;
   categories: Category[];
-  onSave: (entry: TimeEntry) => void;
+  onSave: (blocks: TimeEntry[]) => Promise<boolean>;
   onCancelEdit: () => void;
-  onAddCategory: (label: string) => Category;
+  onAddCategory: (label: string) => Promise<Category | null>;
 }) {
-  const [start, setStart] = useState("09:00");
-  const [end, setEnd] = useState("10:00");
-  const [categoryId, setCategoryId] = useState(categories[0].id);
-  const [note, setNote] = useState("");
+  const [startDraft, setStart] = useState<string | null>(null);
+  const [endDraft, setEnd] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState(editingEntry?.categoryId ?? categories[0].id);
+  const [note, setNote] = useState(editingEntry?.note ?? "");
   const [error, setError] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const draftIds = useRef<{ first?: string; second?: string }>({});
+
+  const defaultStart = editingEntry?.startMin ?? nextStartMinutes(dayEntries);
+  const start = startDraft ?? minutesToTimeString(defaultStart);
+  const end = endDraft ?? minutesToTimeString(editingEntry?.endMin ?? Math.min(defaultStart + 60, MINUTES_IN_DAY + DAY_START_MIN));
 
   const fixedIds = new Set(CATEGORIES.map((c) => c.id));
   const lifeCategories = categories.filter((c) => fixedIds.has(c.id));
   const yourCategories = categories.filter((c) => !fixedIds.has(c.id));
 
-  useEffect(() => {
-    if (editingEntry) {
-      setStart(minutesToTimeString(editingEntry.startMin));
-      setEnd(minutesToTimeString(editingEntry.endMin));
-      setCategoryId(editingEntry.categoryId);
-      setNote(editingEntry.note ?? "");
-      setError("");
-    }
-  }, [editingEntry]);
-
-  // Keeps the form's default range following the day's latest entry —
-  // re-runs whenever existingEntries changes (a new entry was added, or
-  // you navigated to a different day) as long as you're not mid-edit.
-  useEffect(() => {
-    if (editingEntry) return;
-    const startMin = nextStartMinutes(existingEntries);
-    setStart(minutesToTimeString(startMin));
-    setEnd(minutesToTimeString(Math.min(startMin + 60, MINUTES_IN_DAY - 1)));
-  }, [existingEntries, editingEntry]);
-
   function reset() {
+    setStart(null);
+    setEnd(null);
     setCategoryId(categories[0].id);
     setNote("");
     setError("");
+    draftIds.current = {};
   }
 
   function handleCategoryChange(value: string) {
@@ -83,57 +77,64 @@ export function EntryForm({
     setCategoryId(value);
   }
 
-  function submitNewCategory() {
-    if (!newCategoryName.trim()) return;
-    const created = onAddCategory(newCategoryName.trim());
-    // Deferred: the underlying Select needs its new <option> committed to
-    // the DOM before it can accept this value — setting both in the same
-    // tick gets silently reset back to empty by the select's own sync.
-    setTimeout(() => setCategoryId(created.id), 0);
+  async function submitNewCategory() {
+    if (disabled || saving || !newCategoryName.trim()) return;
+    setSaving(true);
+    const created = await onAddCategory(newCategoryName.trim());
+    setSaving(false);
+    if (!created) return;
+    setCategoryId(created.id);
     setNewCategoryName("");
     setAddingCategory(false);
   }
 
   const isOther = categoryId === "other";
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (disabled || saving) return;
     const startMin = timeStringToMinutes(start);
-    const endMin = timeStringToMinutes(end);
-    if (endMin <= startMin) {
-      setError("End time has to be after the start time.");
+    const clockEnd = timeStringToMinutes(end);
+    if (!Number.isFinite(startMin) || !Number.isFinite(clockEnd) || clockEnd === startMin) {
+      setError("Enter two different times.");
       return;
     }
     if (isOther && !note.trim()) {
       setError("Say what it was — \"Other\" needs a note. Or use “+ Add category” to give it a real one instead.");
       return;
     }
-    const overlap = findOverlap(existingEntries, startMin, endMin, editingEntry?.id);
-    if (overlap) {
-      setError(`That overlaps an existing entry (${minutesToTimeString(overlap.startMin)}–${minutesToTimeString(overlap.endMin)}). Adjust the range or edit that one instead.`);
-      return;
-    }
-    onSave({
-      id: editingEntry?.id ?? makeId(),
-      date,
+    const blocks = splitCalendarBlock({
+      ...editingEntry,
+      id: editingEntry?.id ?? (draftIds.current.first ??= makeId()),
+      date: calendarDateForBlock(date, startMin),
       startMin,
-      endMin,
+      endMin: clockEnd < startMin ? clockEnd + MINUTES_IN_DAY : clockEnd,
       categoryId,
       note: note.trim() || undefined,
-    });
-    if (!editingEntry) reset();
+    }, () => draftIds.current.second ??= makeId());
+    for (const block of blocks) {
+      const overlap = findOverlap(existingEntries.filter((entry) => entry.date === block.date && !isNutritionMarker(entry)), block.startMin, block.endMin, editingEntry?.id);
+      if (overlap) {
+        setError(`That overlaps an existing entry on ${block.date} (${minutesToTimeString(overlap.startMin)}–${minutesToTimeString(overlap.endMin)}).`);
+        return;
+      }
+    }
+    setError("");
+    setSaving(true);
+    if (await onSave(blocks) && !editingEntry) reset();
+    setSaving(false);
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">From</label>
-          <Input type="time" value={start} onChange={(e) => setStart(e.target.value)} className="w-28" />
+          <label htmlFor="block-start" className="text-[11px] uppercase tracking-wide text-muted-foreground">From</label>
+          <Input id="block-start" type="time" value={start} onChange={(e) => setStart(e.target.value)} className="w-28" required />
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[11px] uppercase tracking-wide text-muted-foreground">To</label>
-          <Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className="w-28" />
+          <label htmlFor="block-end" className="text-[11px] uppercase tracking-wide text-muted-foreground">To</label>
+          <Input id="block-end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} className="w-28" required />
         </div>
         <div className="flex flex-col gap-1">
           <label className="text-[11px] uppercase tracking-wide text-muted-foreground">Category</label>
@@ -184,7 +185,7 @@ export function EntryForm({
                 placeholder="e.g. Commute"
                 className="w-36"
               />
-              <Button type="button" size="sm" onClick={submitNewCategory}>
+              <Button type="button" size="sm" disabled={disabled || saving} onClick={submitNewCategory}>
                 Add
               </Button>
               <Button
@@ -212,8 +213,8 @@ export function EntryForm({
             />
           </div>
         )}
-        <Button type="submit" disabled={addingCategory}>
-          {editingEntry ? "Save changes" : "Add entry"}
+        <Button type="submit" disabled={disabled || addingCategory || saving}>
+          {saving ? "Saving…" : editingEntry ? "Save changes" : "Add entry"}
         </Button>
         {editingEntry && (
           <Button type="button" variant="ghost" size="icon" aria-label="Cancel edit" onClick={onCancelEdit}>
@@ -221,6 +222,12 @@ export function EntryForm({
           </Button>
         )}
       </div>
+      {start && (
+        <p className="text-xs text-muted-foreground">
+          Starts {formatDateId(calendarDateForBlock(date, timeStringToMinutes(start)), { month: "short", day: "numeric" })} · Kolkata time.
+          {end && timeStringToMinutes(end) < timeStringToMinutes(start) && " Ends after midnight."}
+        </p>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </form>
   );

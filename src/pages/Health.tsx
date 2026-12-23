@@ -17,7 +17,7 @@ import { useCollection } from "@/lib/store";
 import { DEFAULT_HEALTH_TARGETS, totalCaloriesBurned, totalExerciseMinutes, type ExerciseEntry, type HealthTargets, type StepsLog } from "@/lib/health";
 
 export function Health() {
-  const { viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
   const { items: allExercise, setItems: setAllExercise, loading, syncError: exerciseSyncError } = useCollection<ExerciseEntry>("exercise_entries");
   const { items: allSteps, setItems: setAllSteps, syncError: stepsSyncError } = useCollection<StepsLog>("steps_logs");
   const { items: targetDocs, setItems: setTargetDocs, syncError: targetsSyncError } = useCollection<HealthTargets>("health_targets");
@@ -25,22 +25,22 @@ export function Health() {
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
 
-  const targets = { ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] };
+  const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] }), [targetDocs]);
   const dayExercise = useMemo(() => allExercise.filter((e) => e.date === viewDate), [allExercise, viewDate]);
   const caloriesBurned = useMemo(() => totalCaloriesBurned(dayExercise), [dayExercise]);
   const exerciseMinutes = useMemo(() => totalExerciseMinutes(dayExercise), [dayExercise]);
   const daySteps = allSteps.find((s) => s.date === viewDate)?.steps ?? 0;
 
   const { weeklyReview, chartDays } = useMemo(() => {
-    const thisWeekDays = lastDateIds(7);
-    const lastWeekDays = lastDateIds(14).slice(0, 7);
+    const thisWeekDays = lastDateIds(7, today);
+    const lastWeekDays = lastDateIds(14, today).slice(0, 7);
     const thisWeek = computeHealthWeekStats(allExercise, allSteps, thisWeekDays, targets);
     const lastWeek = computeHealthWeekStats(allExercise, allSteps, lastWeekDays, targets);
     return {
       weeklyReview: generateHealthWeeklyReview(thisWeek, lastWeek, thisWeekDays.length),
       chartDays: dailyActivitySeries(allExercise, allSteps, thisWeekDays),
     };
-  }, [allExercise, allSteps, targets]);
+  }, [allExercise, allSteps, targets, today]);
 
   function saveEntry(entry: ExerciseEntry) {
     setAllExercise((prev) => {
@@ -61,7 +61,7 @@ export function Health() {
 
   function saveGoal(e: React.FormEvent) {
     e.preventDefault();
-    setTargetDocs([{ ...targets, stepsGoal: Number(goalDraft) || targets.stepsGoal }]);
+    setTargetDocs((prev) => [{ ...DEFAULT_HEALTH_TARGETS, ...prev[0], stepsGoal: Number(goalDraft) || targets.stepsGoal }, ...prev.slice(1)]);
     setEditingGoal(false);
   }
 

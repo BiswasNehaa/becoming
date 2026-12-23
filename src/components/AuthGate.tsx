@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { Login } from "@/pages/Login";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,5 +12,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!isHosted) return <>{children}</>;
   if (loading) return null;
   if (!session) return <Login />;
-  return <>{children}</>;
+  return <Fragment key={session.user.id}>{children}</Fragment>;
 }

@@ -41,11 +41,11 @@ export function CategoryBreakdown({ entries, categories }: { entries: TimeEntry[
           return (
             <div key={category.id} className="flex items-center gap-3">
               <Icon className="size-4 shrink-0" style={{ color: category.color }} />
-              <span className="w-32 shrink-0 truncate text-sm">{category.label}</span>
+              <span className="w-24 shrink-0 truncate text-sm sm:w-32">{category.label}</span>
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-accent">
                 <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: category.color }} />
               </div>
-              <span className="w-16 shrink-0 text-right text-xs text-muted-foreground">{formatDuration(minutes)}</span>
+              <span className="w-12 shrink-0 text-right text-xs text-muted-foreground sm:w-16">{formatDuration(minutes)}</span>
             </div>
           );
         })}
@@ -55,11 +55,11 @@ export function CategoryBreakdown({ entries, categories }: { entries: TimeEntry[
               const Icon = getCategory("other", categories).icon;
               return <Icon className="size-4 shrink-0 text-muted-foreground" />;
             })()}
-            <span className="w-32 shrink-0 truncate text-sm text-muted-foreground">Unaccounted</span>
+            <span className="w-24 shrink-0 truncate text-sm text-muted-foreground sm:w-32">Unaccounted</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-accent">
               <div className="h-full rounded-full bg-line" style={{ width: `${Math.round((unaccounted / MINUTES_IN_DAY) * 100)}%` }} />
             </div>
-            <span className="w-16 shrink-0 text-right text-xs text-muted-foreground">{formatDuration(unaccounted)}</span>
+            <span className="w-12 shrink-0 text-right text-xs text-muted-foreground sm:w-16">{formatDuration(unaccounted)}</span>
           </div>
         )}
       </div>

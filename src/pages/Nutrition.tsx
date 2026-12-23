@@ -16,7 +16,7 @@ import { useCollection } from "@/lib/store";
 import { DEFAULT_TARGETS, totalMacros, type FoodEntry, type NutritionTargets, type WaterEntry } from "@/lib/nutrition";
 
 export function Nutrition() {
-  const { viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
+  const { today, viewDate, isToday, label, goPrev, goNext, goToday } = useDayNav();
   const { items: allFood, setItems: setAllFood, loading, syncError: foodSyncError } = useCollection<FoodEntry>("food_entries");
   const { items: allWater, setItems: setAllWater, syncError: waterSyncError } = useCollection<WaterEntry>("water_entries");
   const { items: targetDocs, setItems: setTargetDocs, syncError: targetsSyncError } = useCollection<NutritionTargets>("nutrition_targets");
@@ -25,23 +25,23 @@ export function Nutrition() {
   // Merge (not just fall back to) DEFAULT_TARGETS — an existing saved doc
   // from before waterMl was added won't have that field, and a bare `??`
   // would leave it undefined instead of picking up the new default.
-  const targets = { ...DEFAULT_TARGETS, ...targetDocs[0] };
+  const targets = useMemo(() => ({ ...DEFAULT_TARGETS, ...targetDocs[0] }), [targetDocs]);
   const dayFood = useMemo(() => allFood.filter((e) => e.date === viewDate), [allFood, viewDate]);
   const dayWater = useMemo(() => allWater.filter((e) => e.date === viewDate), [allWater, viewDate]);
   const totals = useMemo(() => totalMacros(dayFood), [dayFood]);
 
   const { weeklyReview, weekOverDays, monthOverDays } = useMemo(() => {
-    const thisWeekDays = lastDateIds(7);
-    const lastWeekDays = lastDateIds(14).slice(0, 7);
+    const thisWeekDays = lastDateIds(7, today);
+    const lastWeekDays = lastDateIds(14, today).slice(0, 7);
     const thisWeek = computeNutritionWeekStats(allFood, allWater, thisWeekDays, targets);
     const lastWeek = computeNutritionWeekStats(allFood, allWater, lastWeekDays, targets);
-    const thisMonth = computeNutritionWeekStats(allFood, allWater, lastDateIds(30), targets);
+    const thisMonth = computeNutritionWeekStats(allFood, allWater, lastDateIds(30, today), targets);
     return {
       weeklyReview: generateNutritionWeeklyReview(thisWeek, lastWeek, targets, thisWeekDays.length),
       weekOverDays: thisWeek.daysOverTarget,
       monthOverDays: thisMonth.daysOverTarget,
     };
-  }, [allFood, allWater, targets]);
+  }, [allFood, allWater, targets, today]);
 
   function saveEntry(entry: FoodEntry) {
     setAllFood((prev) => {
@@ -57,7 +57,7 @@ export function Nutrition() {
   }
 
   function saveTargets(next: NutritionTargets) {
-    setTargetDocs([next]);
+    setTargetDocs((prev) => [{ ...prev[0], ...next, id: prev[0]?.id ?? next.id }, ...prev.slice(1)]);
   }
 
   function addWater(entry: WaterEntry) {

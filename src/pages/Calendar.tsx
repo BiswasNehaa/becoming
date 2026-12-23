@@ -9,7 +9,8 @@ import { EventForm } from "@/components/calendar/EventForm";
 import { MonthGrid } from "@/components/calendar/MonthGrid";
 import { EventList } from "@/components/calendar/EventList";
 import type { CalendarEvent } from "@/lib/calendarEvents";
-import { todayId, useCollection } from "@/lib/store";
+import { calendarDateId } from "@/lib/dates";
+import { useCollection } from "@/lib/store";
 
 export function Calendar() {
   const { items: events, setItems: setEvents, loading, syncError } = useCollection<CalendarEvent>("calendar_events");
@@ -55,7 +56,7 @@ export function Calendar() {
       <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="flex-row items-center justify-between space-y-0 p-0">
           <CardTitle className="font-display text-lg font-semibold">All events</CardTitle>
-          <Button type="button" size="sm" onClick={() => setAddDate(todayId())}>
+          <Button type="button" size="sm" onClick={() => setAddDate(calendarDateId())}>
             <Plus className="size-4" /> Add event
           </Button>
         </CardHeader>

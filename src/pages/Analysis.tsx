@@ -6,6 +6,7 @@ import { DataCleanupCard } from "@/components/analysis/DataCleanupCard";
 import { DomainGrid } from "@/components/analysis/DomainGrid";
 import { MovementSummary } from "@/components/analysis/MovementSummary";
 import { PracticeHeatmapBoard } from "@/components/analysis/PracticeHeatmapBoard";
+import { useTodayId } from "@/hooks/useTodayId";
 import { computeDomainStats, generateAnalysisMovements, periodDateRanges, type AnalysisData, type AnalysisPeriod } from "@/lib/analysis";
 import type { ExerciseEntry, StepsLog } from "@/lib/health";
 import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
@@ -13,15 +14,17 @@ import type { Practice } from "@/lib/practices";
 import type { Book, ReadingSession } from "@/lib/reading";
 import type { DailyReflection } from "@/lib/reflections";
 import { useCollection } from "@/lib/store";
-import { formatDuration } from "@/lib/timeMath";
+import { entriesByTrackingDay, formatDuration } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 const PERIOD_LABEL: Record<AnalysisPeriod, string> = { day: "Today", week: "This week", month: "This month" };
 
 export function Analysis() {
   const [period, setPeriod] = useState<AnalysisPeriod>("week");
+  const today = useTodayId();
 
-  const { items: entries } = useCollection<TimeEntry>("time_entries");
+  const { items: storedEntries } = useCollection<TimeEntry>("time_entries");
+  const entries = useMemo(() => entriesByTrackingDay(storedEntries), [storedEntries]);
   const { items: practices } = useCollection<Practice>("practices");
   const { items: food } = useCollection<FoodEntry>("food_entries");
   const { items: water } = useCollection<WaterEntry>("water_entries");
@@ -31,20 +34,19 @@ export function Analysis() {
   const { items: steps } = useCollection<StepsLog>("steps_logs");
   const { items: reflections } = useCollection<DailyReflection>("reflections");
 
-  const data: AnalysisData = { entries, practices, food, water, books, readingSessions, exercise, steps, reflections };
-
   const { stats, movements } = useMemo(() => {
-    const { thisPeriod, lastPeriod } = periodDateRanges(period);
+    const data: AnalysisData = { entries, practices, food, water, books, readingSessions, exercise, steps, reflections };
+    const { thisPeriod, lastPeriod } = periodDateRanges(period, today);
     const thisStats = computeDomainStats(thisPeriod, data);
     const lastStats = computeDomainStats(lastPeriod, data);
     return { stats: thisStats, movements: generateAnalysisMovements(thisStats, lastStats) };
-  }, [period, entries, practices, food, water, books, readingSessions, exercise, steps, reflections]);
+  }, [period, today, entries, practices, food, water, books, readingSessions, exercise, steps, reflections]);
 
   const { wasteNow, wastePrev } = useMemo(() => {
-    const { thisPeriod, lastPeriod } = periodDateRanges(period);
+    const { thisPeriod, lastPeriod } = periodDateRanges(period, today);
     const sum = (days: string[]) => entries.filter((e) => e.categoryId === "waste" && days.includes(e.date)).reduce((t, e) => t + Math.max(0, e.endMin - e.startMin), 0);
     return { wasteNow: sum(thisPeriod), wastePrev: sum(lastPeriod) };
-  }, [period, entries]);
+  }, [period, today, entries]);
 
   return (
     <div className="subtle-rise space-y-5">

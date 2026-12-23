@@ -1,29 +1,26 @@
 import { useState } from "react";
 
-import { todayId } from "@/lib/store";
-
-function shiftDate(dateId: string, days: number): string {
-  const d = new Date(`${dateId}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return todayId(d);
-}
-
-function formatDateLabel(dateId: string): string {
-  const d = new Date(`${dateId}T00:00:00`);
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-}
+import { useTodayId } from "@/hooks/useTodayId";
+import { formatDateId, shiftDate } from "@/lib/dates";
 
 /** Shared "which day am I looking at" state + prev/next/today navigation. */
-export function useDayNav(initial = todayId()) {
-  const [viewDate, setViewDate] = useState(initial);
-  const isToday = viewDate === todayId();
+export function useDayNav() {
+  const today = useTodayId();
+  const [selected, setSelected] = useState<string | null>(null);
+  const viewDate = selected ?? today;
+
+  function step(days: number) {
+    const next = shiftDate(viewDate, days);
+    setSelected(next === today ? null : next);
+  }
 
   return {
     viewDate,
-    isToday,
-    label: formatDateLabel(viewDate),
-    goToday: () => setViewDate(todayId()),
-    goPrev: () => setViewDate((d) => shiftDate(d, -1)),
-    goNext: () => setViewDate((d) => shiftDate(d, 1)),
+    today,
+    isToday: viewDate === today,
+    label: formatDateId(viewDate, { weekday: "long", month: "long", day: "numeric" }),
+    goToday: () => setSelected(null),
+    goPrev: () => step(-1),
+    goNext: () => step(1),
   };
 }

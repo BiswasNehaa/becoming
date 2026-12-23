@@ -98,10 +98,10 @@ export function generateAnalysisMovements(thisPeriod: DomainStat[], lastPeriod: 
   return { improving, lagging };
 }
 
-export function periodDateRanges(period: AnalysisPeriod): { thisPeriod: string[]; lastPeriod: string[] } {
+export function periodDateRanges(period: AnalysisPeriod, today: string): { thisPeriod: string[]; lastPeriod: string[] } {
   const n = PERIOD_DAYS[period];
   return {
-    thisPeriod: lastDateIds(n),
-    lastPeriod: lastDateIds(n * 2).slice(0, n),
+    thisPeriod: lastDateIds(n, today),
+    lastPeriod: lastDateIds(n * 2, today).slice(0, n),
   };
 }

@@ -4,7 +4,7 @@ import type { FoodEntry, MealType, NutritionTargets, WaterEntry } from "@/lib/nu
 import type { Practice } from "@/lib/practices";
 import type { Book, ReadingSession } from "@/lib/reading";
 import { makeId, todayId } from "@/lib/store";
-import { timeStringToMinutes } from "@/lib/timeMath";
+import { MINUTES_IN_DAY, timeStringToMinutes } from "@/lib/timeMath";
 import type { Priority, TodoItem } from "@/lib/todos";
 import type { TimeEntry } from "@/lib/types";
 
@@ -87,12 +87,12 @@ export function buildQuickLogPlan(raw: string, ctx: QuickLogContext): QuickLogPl
   list("time").forEach((t, i) => {
     const where = `time #${i + 1}`;
     if (!checkDate(t.date, where)) return;
-    if (typeof t.start !== "string" || typeof t.end !== "string" || !TIME.test(t.start) || !TIME.test(t.end)) {
+    if (typeof t.start !== "string" || typeof t.end !== "string" || !TIME.test(t.start) || !(TIME.test(t.end) || t.end === "24:00")) {
       plan.errors.push(`${where}: start and end must be 24-hour times like 13:05.`);
       return;
     }
     const startMin = timeStringToMinutes(t.start);
-    const endMin = timeStringToMinutes(t.end);
+    const endMin = t.end === "24:00" ? MINUTES_IN_DAY : timeStringToMinutes(t.end);
     if (endMin <= startMin) {
       plan.errors.push(`${where}: end must be after start (split anything that crosses midnight into two entries).`);
       return;
@@ -186,8 +186,9 @@ export function buildChatPrompt(practices: Practice[], books: Book[], targets: N
   return `You are my logging assistant for my habit tracker, "Becoming". I'll tell you what I did, in casual language, with times. You turn it into ONE JSON block that I paste into the app. Reply with only the JSON block (in a code block), plus at most one short line asking about anything unclear.
 
 RULES
-- Dates are YYYY-MM-DD. Times are 24-hour HH:MM (13:05 is 1:05 PM). Ask me for today's date if you don't know it.
-- Anything that crosses midnight must be split into two time entries, one per date.
+- Use Asia/Kolkata. Dates are YYYY-MM-DD and clock times are 24-hour HH:MM (13:05 is 1:05 PM). Ask me for the date if you don't know it.
+- Time entries use the actual calendar date, even before 4 AM. Split across midnight into two entries, ending the first at 24:00 and starting the next at 00:00.
+- For other logs, the tracking day changes at 4 AM.
 - Don't invent times, numbers or foods. If something is unclear, ask instead of guessing.
 - Time entries must not overlap each other.
 - Categories for time entries (use these exact names): Sleep, Meals, Screen, Work, Other, Wasted time, or one of my streaks: ${practiceNames}.

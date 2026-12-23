@@ -8,34 +8,37 @@ import { BookList } from "@/components/reading/BookList";
 import { ReadingWeeklyReviewCard } from "@/components/reading/ReadingWeeklyReviewCard";
 import { VaultForm } from "@/components/reading/VaultForm";
 import { VaultList } from "@/components/reading/VaultList";
+import { useTodayId } from "@/hooks/useTodayId";
 import { computeReadingWeekStats, generateReadingWeeklyReview } from "@/lib/readingReview";
 import { makeId, todayId, useCollection } from "@/lib/store";
 import { READING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
 import { computeGroupStreak, lastDateIds } from "@/lib/streaks";
 import type { Book, ReadingSession, VaultEntry } from "@/lib/reading";
+import { entriesByTrackingDay } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 export function Reading() {
+  const today = useTodayId();
   const { items: books, setItems: setBooks, loading: booksLoading, syncError: booksSyncError } = useCollection<Book>("books");
   const { items: vault, setItems: setVault, syncError: vaultSyncError } = useCollection<VaultEntry>("reading_vault");
-  const { items: sessions, setItems: setSessions, syncError: sessionsSyncError } = useCollection<ReadingSession>("reading_sessions");
+  const { items: sessions, setItems: setSessions, ready: sessionsReady, syncError: sessionsSyncError } = useCollection<ReadingSession>("reading_sessions");
   const { items: timeEntries } = useCollection<TimeEntry>("time_entries");
   const { items: practices } = useCollection<Practice>("practices");
   const [editingBook, setEditingBook] = useState<Book | null>(null);
 
-  const streak = useMemo(() => computeGroupStreak(practiceIdsMatching(practices, "reading", READING_LABELS), timeEntries), [practices, timeEntries]);
+  const streak = computeGroupStreak(practiceIdsMatching(practices, "reading", READING_LABELS), entriesByTrackingDay(timeEntries));
   const completedCount = books.filter((b) => b.status === "completed").length;
   const pagesRead = books.reduce((sum, b) => sum + (b.status === "completed" ? b.pages : b.currentPage), 0);
 
   const weeklyReview = useMemo(() => {
-    const thisWeekDays = lastDateIds(7);
-    const lastWeekDays = lastDateIds(14).slice(0, 7);
+    const thisWeekDays = lastDateIds(7, today);
+    const lastWeekDays = lastDateIds(14, today).slice(0, 7);
     const thisWeek = computeReadingWeekStats(books, sessions, thisWeekDays);
     const lastWeek = computeReadingWeekStats(books, sessions, lastWeekDays);
     return generateReadingWeeklyReview(thisWeek, lastWeek, thisWeekDays.length);
-  }, [books, sessions]);
+  }, [books, sessions, today]);
 
-  function saveBook(book: Book) {
+  async function saveBook(book: Book) {
     // Book only stores where you currently are, not a history of when
     // pages were read — log the delta as a session so the weekly review
     // has real day-by-day data to compare instead of a lifetime total.
@@ -44,13 +47,14 @@ export function Reading() {
     const completedDate = book.status === "completed" ? (existing?.completedDate ?? todayId()) : existing?.completedDate;
     const finalBook: Book = { ...book, completedDate };
 
-    setBooks((prev) => {
+    const saved = await setBooks((prev) => {
       const exists = prev.some((b) => b.id === finalBook.id);
       return exists ? prev.map((b) => (b.id === finalBook.id ? finalBook : b)) : [...prev, finalBook];
     });
 
+    if (!saved) return;
     if (pagesDelta > 0) {
-      setSessions((prev) => [...prev, { id: makeId(), date: todayId(), bookId: finalBook.id, pagesRead: pagesDelta }]);
+      await setSessions((prev) => [...prev, { id: makeId(), date: todayId(), bookId: finalBook.id, pagesRead: pagesDelta }]);
     }
 
     setEditingBook(null);
@@ -96,7 +100,7 @@ export function Reading() {
           <CardTitle className="font-display text-lg font-semibold">{editingBook ? "Edit book" : "Add a book"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0 pt-4">
-          <BookForm editingBook={editingBook} onSave={saveBook} onCancelEdit={() => setEditingBook(null)} />
+          {!booksLoading && sessionsReady && <BookForm editingBook={editingBook} onSave={saveBook} onCancelEdit={() => setEditingBook(null)} />}
         </CardContent>
       </Card>
 

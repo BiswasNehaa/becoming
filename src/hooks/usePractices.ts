@@ -8,16 +8,11 @@ import { makeId, useCollection } from "@/lib/store";
  * account only ever has what they themselves added.
  */
 export function usePractices() {
-  const { items: practices, setItems, loading, syncError } = useCollection<Practice>("practices");
+  const { items: practices, setItems, ready, syncError } = useCollection<Practice>("practices");
 
-  function addPractice(label: string, icon: PracticeIconKey, targetMinutes?: number, nutritionLinked?: boolean): Practice {
-    const next: Practice = { id: makeId(), label, icon, color: paletteColor(practices.length), targetMinutes, nutritionLinked };
-    // Functional update: addPractice + updatePractice sometimes get called
-    // back-to-back in the same event handler (e.g. create-and-focus in one
-    // go) — computing the next array from the stale `practices` closure
-    // would let the second call silently clobber the first.
-    setItems((prev) => [...prev, next]);
-    return next;
+  async function addPractice(label: string, icon: PracticeIconKey, options: Pick<Practice, "targetMinutes" | "nutritionLinked" | "isFocus"> = {}) {
+    const next: Practice = { id: makeId(), label, icon, color: paletteColor(practices.length), ...options };
+    return await setItems((prev) => [...prev, next]) ? next : null;
   }
 
   function removePractice(id: string) {
@@ -28,5 +23,5 @@ export function usePractices() {
     setItems((prev) => prev.map((p) => (p.id === id ? { ...p, ...changes } : p)));
   }
 
-  return { practices, addPractice, removePractice, updatePractice, loading, syncError };
+  return { practices, addPractice, removePractice, updatePractice, ready, syncError };
 }

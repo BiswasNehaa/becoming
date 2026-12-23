@@ -1,6 +1,47 @@
+import { DAY_START_MIN, dayIdAt, shiftDate } from "@/lib/dates";
+import { nutritionAutoEntryId } from "@/lib/nutritionLinkedStreaks";
 import type { TimeEntry } from "@/lib/types";
 
 export const MINUTES_IN_DAY = 24 * 60;
+
+export function calendarDateForBlock(day: string, startMin: number): string {
+  return startMin < DAY_START_MIN ? shiftDate(day, 1) : day;
+}
+
+/** Split an overnight range into ordinary calendar-date blocks. */
+export function splitCalendarBlock(entry: TimeEntry, makeNextId: () => string): TimeEntry[] {
+  if (entry.endMin <= MINUTES_IN_DAY) return [entry];
+  return [
+    { ...entry, endMin: MINUTES_IN_DAY },
+    { ...entry, id: makeNextId(), date: shiftDate(entry.date, 1), startMin: 0, endMin: entry.endMin - MINUTES_IN_DAY },
+  ];
+}
+
+export function isNutritionMarker(entry: TimeEntry): boolean {
+  return entry.id === nutritionAutoEntryId(entry.categoryId, entry.date);
+}
+
+/** Derived log: split blocks at 4 AM and place the minutes after midnight
+ * at the end of the previous tracking day. Persist only the original rows. */
+export function entriesByTrackingDay(entries: TimeEntry[]): TimeEntry[] {
+  return entries.flatMap((entry) => {
+    if (isNutritionMarker(entry) && entry.startMin === 0 && entry.endMin === 1) {
+      // Older nutrition markers used midnight to represent a day with no time.
+      return [{ ...entry, startMin: DAY_START_MIN, endMin: DAY_START_MIN + 1 }];
+    }
+    const segments: TimeEntry[] = [];
+    if (entry.startMin < DAY_START_MIN) {
+      segments.push({
+        ...entry,
+        date: dayIdAt(entry.date, entry.startMin),
+        startMin: entry.startMin + MINUTES_IN_DAY,
+        endMin: Math.min(DAY_START_MIN, entry.endMin) + MINUTES_IN_DAY,
+      });
+    }
+    if (entry.endMin > DAY_START_MIN) segments.push({ ...entry, startMin: Math.max(DAY_START_MIN, entry.startMin) });
+    return segments;
+  });
+}
 
 export function timeStringToMinutes(value: string): number {
   const [h, m] = value.split(":").map(Number);
@@ -53,7 +94,12 @@ export function totalsByCategory(entries: TimeEntry[]): Record<string, number> {
 }
 
 export function unaccountedMinutes(entries: TimeEntry[]): number {
-  const logged = entries.reduce((sum, e) => sum + Math.max(0, e.endMin - e.startMin), 0);
+  let cursor = 0;
+  let logged = 0;
+  for (const entry of sortByStart(entries)) {
+    logged += Math.max(0, entry.endMin - Math.max(cursor, entry.startMin));
+    cursor = Math.max(cursor, entry.endMin);
+  }
   return Math.max(0, MINUTES_IN_DAY - logged);
 }
 

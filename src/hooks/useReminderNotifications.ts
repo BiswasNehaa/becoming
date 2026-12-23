@@ -1,15 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
+import { kolkataClock, todayId } from "@/lib/dates";
 import type { Reminder } from "@/lib/reminders";
-import { readCollection, todayId } from "@/lib/store";
+import { readCollection } from "@/lib/store";
+import { entriesByTrackingDay, minutesToTimeString } from "@/lib/timeMath";
 import type { TimeEntry } from "@/lib/types";
 
 const CHECK_INTERVAL_MS = 30_000;
-
-function currentHHMM(): string {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-}
 
 /**
  * Fires a browser Notification for any due reminder — checked on an
@@ -27,35 +24,49 @@ function currentHHMM(): string {
  * with its own separate useCollection("time_entries") instance.
  */
 export function useReminderNotifications(reminders: Reminder[], setReminders: (updater: (prev: Reminder[]) => Reminder[]) => void) {
-  const reminderKey = reminders.map((r) => `${r.id}:${r.time}:${r.onlyIfNothingLogged}:${r.lastNotifiedDate}`).join("|");
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   useEffect(() => {
     if (reminders.length === 0) return;
     if (typeof Notification === "undefined") return;
+    let active = true;
+    let checking = false;
 
     async function check() {
-      if (Notification.permission !== "granted") return;
-      const today = todayId();
-      const nowHHMM = currentHHMM();
+      if (checking || Notification.permission !== "granted") return;
+      const now = new Date();
+      const { date, minute } = kolkataClock(now);
+      const nowHHMM = minutesToTimeString(minute);
 
-      const due = reminders.filter((r) => r.lastNotifiedDate !== today && nowHHMM >= r.time);
+      const due = reminders.filter((r) => r.lastNotifiedDate !== date && nowHHMM >= r.time);
       if (due.length === 0) return;
 
-      const needsLogCheck = due.some((r) => r.onlyIfNothingLogged);
-      const hasLoggedToday = needsLogCheck ? (await readCollection<TimeEntry>("time_entries")).some((e) => e.date === today) : false;
-
-      for (const reminder of due) {
-        if (reminder.onlyIfNothingLogged && hasLoggedToday) continue;
-        new Notification(reminder.label, { body: "Becoming", tag: reminder.id });
-        setReminders((prev) => prev.map((r) => (r.id === reminder.id ? { ...r, lastNotifiedDate: today } : r)));
+      checking = true;
+      try {
+        const needsLogCheck = due.some((r) => r.onlyIfNothingLogged);
+        const hasLoggedToday = needsLogCheck && entriesByTrackingDay(await readCollection<TimeEntry>("time_entries"))
+          .some((e) => e.date === todayId(now));
+        if (!active) return;
+        setCheckError(null);
+        const fired = due.filter((reminder) => !reminder.onlyIfNothingLogged || !hasLoggedToday);
+        for (const reminder of fired) new Notification(reminder.label, { body: "Becoming", tag: reminder.id });
+        if (fired.length) {
+          const ids = new Set(fired.map((reminder) => reminder.id));
+          await setReminders((prev) => prev.map((r) => (ids.has(r.id) ? { ...r, lastNotifiedDate: date } : r)));
+        }
+      } catch {
+        if (active) setCheckError("Couldn't check the log for reminders. The app will try again.");
+      } finally {
+        checking = false;
       }
     }
 
     check();
     const id = setInterval(check, CHECK_INTERVAL_MS);
-    return () => clearInterval(id);
-    // reminderKey (not `reminders`, a new array each render) drives
-    // re-checks; setReminders is stable from useCollection.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reminderKey, setReminders]);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [reminders, setReminders]);
+  return reminders.length ? checkError : null;
 }

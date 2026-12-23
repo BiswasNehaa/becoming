@@ -1,4 +1,5 @@
-import { readCollection, todayId, writeCollection } from "@/lib/store";
+import { shiftDate, todayId } from "@/lib/dates";
+import { loadCollection, readCollection, writeCollection } from "@/lib/store";
 
 const RETENTION_DAYS = 60;
 
@@ -12,12 +13,10 @@ export type PrunableCollection = (typeof PRUNABLE_COLLECTIONS)[number];
 type DatedRecord = { id: string; date: string };
 
 export function cutoffDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - RETENTION_DAYS);
-  return todayId(d);
+  return shiftDate(todayId(), -RETENTION_DAYS);
 }
 
-export type PruneScan = { collection: PrunableCollection; oldCount: number; totalCount: number };
+export type PruneScan = { collection: PrunableCollection; oldIds: string[] };
 
 /** Read-only pass: how much WOULD be removed, without touching anything —
  * so the cleanup action can show a real number before asking for
@@ -27,8 +26,7 @@ export async function scanPrunableData(): Promise<PruneScan[]> {
   const results: PruneScan[] = [];
   for (const collection of PRUNABLE_COLLECTIONS) {
     const items = await readCollection<DatedRecord>(collection);
-    const oldCount = items.filter((i) => i.date < cutoff).length;
-    results.push({ collection, oldCount, totalCount: items.length });
+    results.push({ collection, oldIds: items.filter((i) => i.date < cutoff).map((item) => item.id) });
   }
   return results;
 }
@@ -36,16 +34,16 @@ export async function scanPrunableData(): Promise<PruneScan[]> {
 /** Actually deletes anything older than the retention window. Only ever
  * called after the person has seen the scan result and explicitly
  * confirmed — never runs on its own. */
-export async function pruneOldData(): Promise<number> {
+export async function pruneOldData(scan: PruneScan[]): Promise<number> {
   const cutoff = cutoffDate();
+  const loaded = await Promise.all(scan.filter(({ oldIds }) => oldIds.length).map(async ({ collection, oldIds }) => (
+    { snapshot: await loadCollection<DatedRecord>(collection), oldIds: new Set(oldIds) }
+  )));
   let removed = 0;
-  for (const collection of PRUNABLE_COLLECTIONS) {
-    const items = await readCollection<DatedRecord>(collection);
-    const kept = items.filter((i) => i.date >= cutoff);
-    removed += items.length - kept.length;
-    if (kept.length !== items.length) {
-      await writeCollection(collection, kept);
-    }
+  for (const { snapshot, oldIds } of loaded) {
+    const kept = snapshot.items.filter((i) => i.date >= cutoff || !oldIds.has(i.id));
+    await writeCollection(snapshot, kept);
+    removed += snapshot.items.length - kept.length;
   }
   return removed;
 }

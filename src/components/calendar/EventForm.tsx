@@ -3,7 +3,8 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { makeId, todayId } from "@/lib/store";
+import { calendarDateId } from "@/lib/dates";
+import { makeId } from "@/lib/store";
 import type { CalendarEvent } from "@/lib/calendarEvents";
 
 export function EventForm({
@@ -18,7 +19,7 @@ export function EventForm({
   onCancelEdit: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const [date, setDate] = useState(todayId());
+  const [date, setDate] = useState(calendarDateId);
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
@@ -39,7 +40,7 @@ export function EventForm({
 
   function reset() {
     setTitle("");
-    setDate(todayId());
+    setDate(calendarDateId());
     setTime("");
     setNotes("");
     setError("");
