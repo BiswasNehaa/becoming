@@ -1,50 +1,92 @@
-# Becoming — Personal Growth Tracker
+# Becoming
 
-A private habit, learning, reading, and nutrition tracker, built in phases. The design language and shadcn/ui primitives are borrowed from [life-weave-insight](https://github.com/BiswasNehaa/life-weave-insight) for reference, but rebuilt from scratch on a simpler stack with real, working data underneath.
+A personal growth tracker for the things you want to do every day: time, habits, learning, reading, food, exercise and reflection. It is built for quick daily logging on a phone and shows your streaks and weekly progress so you can see yourself moving.
 
-## Stack
+You run your own copy. Your data stays in your own database, and each account can only see its own records.
 
-Vite + React 19 + TypeScript, React Router, Tailwind CSS v4, shadcn/ui. Every module reads and writes through one interface (`src/lib/store.ts`) backed by either:
+The author's hosted copy is private and invite-only. Accounts there are created by the owner for people they know, and there is no public sign-up. If you want to use Becoming, set up your own copy using the steps below.
 
-- **Local** (default, no setup) — a small Express API (`server/`) writing `data/<collection>.json` on disk. Single machine, no account.
-- **Hosted** (once `.env.local` has Supabase credentials) — one Supabase table (`records`, see `supabase/schema.sql`) with email/password sign-in and Row Level Security, so each account only ever sees its own data.
+## What it does
 
-### Switching to hosted mode
+- **Daily time log:** record the 24 hours of your day in categories you choose, with day navigation and editing for past days.
+- **Streaks and consistency:** per-habit streaks and weekly counts, worked out from your time log.
+- **Learning and reading:** hours and streaks for what you are learning, and a book tracker with reading sessions and a knowledge vault.
+- **Nutrition:** a food log by meal with calories, protein, carbs and fat against your targets, plus water.
+- **Health:** steps, exercise, and run details (distance, effort, run/walk intervals, pace).
+- **8-week running plan:** a run/walk plan with a start date you can change. You can repeat a week, and "Mark done" opens a pre-filled run for you to save.
+- **Reflections:** mood, a quick check-in, what you learned and what to improve.
+- **Analysis and calendar:** day, week and month views, and a month calendar.
+- **Reminders and Quick log:** reminders, and a page where you paste a structured summary of your day to log it in one go.
+- **A 4 AM day:** your day runs from 4 AM to 4 AM (Asia/Kolkata), so late-night activity counts toward the day you are still living.
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. In the Supabase dashboard: **SQL Editor > New query**, paste the contents of `supabase/schema.sql`, run it once.
-3. In **Project Settings > API**, copy the **Project URL** and the **anon public** key.
-4. Copy `.env.example` to `.env.local` and paste those two values in.
-5. Restart `npm run dev`. The app now asks for sign-in, and data is private per account.
+## Tech stack
 
-Leaving `.env.local` absent keeps everything local-only — nothing else about the app changes.
+Vite, React 19, TypeScript, React Router, Tailwind CSS v4 and shadcn/ui. It installs as a PWA, and the layout is designed for phones first.
 
-### Deploying (for phone/anywhere access)
+Every page reads and writes through one interface (`src/lib/store.ts`) with two storage options:
 
-Hosted mode (above) is required first — a static host has no server to run `server/`'s local API. Once `.env.local` is set:
+- **Local (default, no setup):** a small Express API (`server/`) writes `data/<collection>.json` on your machine. One machine, no account.
+- **Hosted (Supabase):** one table (`records`, see `supabase/schema.sql`) with email and password sign-in and Row Level Security, so each account only sees its own data.
 
-1. Push this repo to GitHub (already done).
-2. Import it on [vercel.com](https://vercel.com) or [netlify.com](https://netlify.com) (both have a free tier; sign in with GitHub, pick this repo).
-3. Add the same two `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values as environment variables in that host's project settings.
-4. Deploy. `vercel.json` / `public/_redirects` are already in the repo so client-side routing (`/nutrition`, `/reading`, etc.) works correctly on either host.
+## Run it locally
 
-## Development
+You need a current LTS version of [Node.js](https://nodejs.org).
 
 ```sh
+git clone https://github.com/BiswasNehaa/becoming.git
+cd becoming
 npm install
 npm run dev
 ```
 
-This starts both the Vite dev server and the local data API together.
+This starts the Vite dev server and the local data API together. Open the address Vite prints. With no `.env.local`, everything is stored in `data/` on your computer.
 
-## Build status
+## Use it on your phone (hosted mode)
 
-- [x] Scaffold — design system, navigation shell
-- [x] Daily time log (dashboard) — full 24h accounting across 11 categories, day navigation
-- [x] Streaks & consistency — per-practice streak and weekly count, derived from the time log
-- [x] Nutrition — food log by meal, macro totals vs. targets
-- [x] Reflections — mood, quick check-in, learned / improve-tomorrow notes
-- [x] Reading tracker — book progress, knowledge vault
-- [x] Learning / AI roadmap tracker — Foundations/AI/Engineering, hours & streak from the time log
-- [x] Auth + Supabase — sign-in and hosted storage are built; **activates once `.env.local` is set up** (see above)
-- [x] Deploy config (Vercel/Netlify SPA rewrites) — ready; the deploy itself needs a Vercel/Netlify account, so it's the one remaining manual step
+To use it from anywhere you need your own Supabase project and your own deployment. **Do not use someone else's deployed copy for your own data:** a deployment is tied to the database it was configured with.
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the Supabase dashboard open **SQL Editor > New query**, paste the contents of `supabase/schema.sql`, and run it once.
+3. In **Project Settings > API**, copy the **Project URL** and the **anon public** key.
+4. Copy `.env.example` to `.env.local` and paste those two values in.
+5. Restart `npm run dev`. The app now asks you to sign in, and your data is private to your account.
+
+Never put the Supabase `service_role` key in `.env.local` or anywhere in this project. Only the public anon key belongs here.
+
+### Deploy
+
+Hosted mode must be set up first, because a static host cannot run the local API.
+
+1. Fork or import this repo on [Vercel](https://vercel.com) or [Netlify](https://netlify.com).
+2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables in that host's project settings.
+3. Deploy. `vercel.json` and `public/_redirects` are already included so routes like `/nutrition` and `/reading` work.
+
+In Supabase, set **Authentication > URL Configuration** so the site URL is your deployed address.
+
+### Keep your copy private
+
+If the app is only for you and people you invite, turn off public sign-ups once you have made your own account: in Supabase open **Authentication** and switch off **Allow new users to sign up**. Then add each person yourself under **Authentication > Users > Add user**. Anyone with access to your Supabase project can see the data in it, so only invite people you trust and tell them that.
+
+## Develop
+
+```sh
+npm run build          # type-check and build
+npm run lint
+npm test               # unit tests
+npm run test:browser   # browser tests (360px phone layout, light and dark)
+```
+
+Notes for contributors:
+
+- Saves send only the records that changed, never a whole collection, so a stale tab cannot wipe your data.
+- Dates use the Asia/Kolkata time zone and the 4 AM day boundary. Use the helpers in `src/lib/dates.ts` rather than `new Date()` for a day.
+- New fields should be optional so old data keeps loading.
+- `npm run test:hosted` is an integration test that needs a local Supabase setup. It only accepts a loopback address.
+
+## Status
+
+The core app is working and in daily use. More is planned, including sleep tracking, body measurements, an energy score, data export and password reset.
+
+## License
+
+[MIT](LICENSE). You are free to use, copy and change this code, including for your own projects, as long as you keep the copyright notice. It comes with no warranty.
