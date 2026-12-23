@@ -4,6 +4,8 @@ A personal growth tracker for the things you want to do every day: time, habits,
 
 You run your own copy. Your data stays in your own database, and each account can only see its own records.
 
+The author's hosted copy is private and invite-only. Accounts there are created by the owner for people they know, and there is no public sign-up. If you want to use Becoming, set up your own copy using the steps below.
+
 ## What it does
 
 - **Daily time log:** record the 24 hours of your day in categories you choose, with day navigation and editing for past days.
@@ -59,7 +61,11 @@ Hosted mode must be set up first, because a static host cannot run the local API
 2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables in that host's project settings.
 3. Deploy. `vercel.json` and `public/_redirects` are already included so routes like `/nutrition` and `/reading` work.
 
-In Supabase, set **Authentication > URL Configuration** so the site URL is your deployed address. If the app is only for you, turn off new sign-ups once you have made your account.
+In Supabase, set **Authentication > URL Configuration** so the site URL is your deployed address.
+
+### Keep your copy private
+
+If the app is only for you and people you invite, turn off public sign-ups once you have made your own account: in Supabase open **Authentication** and switch off **Allow new users to sign up**. Then add each person yourself under **Authentication > Users > Add user**. Anyone with access to your Supabase project can see the data in it, so only invite people you trust and tell them that.
 
 ## Develop
 
