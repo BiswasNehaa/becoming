@@ -83,4 +83,4 @@ The core app is working and in daily use. More is planned, including sleep track
 
 ## License
 
-No license has been added yet. Until one is, the code is all rights reserved by default, even though the repository is public.
+[MIT](LICENSE). You are free to use, copy and change this code, including for your own projects, as long as you keep the copyright notice. It comes with no warranty.
