@@ -220,6 +220,7 @@ test("running fields, failure recovery, and the linked focus work at 360px in bo
   await page.getByLabel("Run min / interval", { exact: true }).fill("1");
   await page.getByLabel("Walk min / interval", { exact: true }).fill("2");
   await page.getByLabel("Repeats", { exact: true }).fill("6");
+  await page.getByLabel("Source", { exact: true }).selectOption("Strava");
   await page.getByText("Pace: 6:00 /km", { exact: true }).waitFor();
 
   await page.getByRole("button", { name: "Add exercise", exact: true }).click();
@@ -228,13 +229,21 @@ test("running fields, failure recovery, and the linked focus work at 360px in bo
   assert.equal(await page.getByLabel("Repeats", { exact: true }).inputValue(), "6");
   failedWrites.delete("exercise_entries");
   await page.getByRole("button", { name: "Add exercise", exact: true }).click();
-  await page.getByText("5 km · 6:00 /km · Effort 7/10", { exact: true }).waitFor();
+  await page.getByText("5 km · 6:00 /km · Effort 7/10 · via Strava", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Edit exercise", exact: true }).click();
   assert.equal(await page.getByLabel("Walk min / interval", { exact: true }).inputValue(), "2");
+  assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "Strava");
   await page.getByLabel("Distance (km)", { exact: true }).fill("6");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await page.getByText("6 km · 5:00 /km · Effort 7/10", { exact: true }).waitFor();
+  await page.getByText("6 km · 5:00 /km · Effort 7/10 · via Strava", { exact: true }).waitFor();
   assert.equal(rows.get("exercise_entries")?.length, 1);
+  const savedRun = () => (rows.get("exercise_entries") ?? [])[0]?.run as { source?: string } | undefined;
+  assert.equal(savedRun()?.source, "Strava");
+  await page.getByRole("button", { name: "Edit exercise", exact: true }).click();
+  await page.getByLabel("Source", { exact: true }).selectOption("");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText("6 km · 5:00 /km · Effort 7/10", { exact: true }).waitFor();
+  assert.equal(savedRun()?.source, undefined);
 
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
@@ -264,6 +273,21 @@ test("running fields, failure recovery, and the linked focus work at 360px in bo
 
   await page.goto(base);
   await page.getByText("Scheduled 1 · Done 0", { exact: true }).waitFor();
+});
+
+test("an old run with an unlisted source still loads, shows it, and keeps it on edit", async () => {
+  const old = { id: "synced", date: "2026-12-23", activity: "Run", durationMin: 30, caloriesBurned: 0, run: { distanceKm: 5, source: "Garmin" } };
+  const plain = { id: "plain", date: "2026-12-23", activity: "Run", durationMin: 20, caloriesBurned: 0 };
+  const { page, rows } = await openApp({ exercise_entries: [old, plain] });
+  await page.goto(`${base}/health`);
+  await page.getByText("5 km · 6:00 /km · via Garmin", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit exercise", exact: true }).first().click();
+  assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "Garmin");
+  await page.getByLabel("Total minutes", { exact: true }).fill("25");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText("5 km · 5:00 /km · via Garmin", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "synced")?.run, { distanceKm: 5, source: "Garmin" });
+  assert.deepEqual(rows.get("exercise_entries")?.find(({ id }) => id === "plain"), plain);
 });
 
 test("the running plan keeps a failed start-date draft, persists repeats, and never edits logged runs", async () => {

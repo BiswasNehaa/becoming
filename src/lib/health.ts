@@ -4,7 +4,23 @@ export type RunDetails = {
   runIntervalMin?: number;
   walkIntervalMin?: number;
   repeats?: number;
+  /** Where the run was recorded. Free text so a future sync can add its own values. */
+  source?: string;
 };
+
+export const RUN_SOURCES = ["Nike Run Club", "Strava", "Other"] as const;
+
+export type RunNumberField = Exclude<keyof RunDetails, "source">;
+
+/** Build the stored run details from form text; empty fields are left out. */
+export function runDetailsFrom(fields: Partial<Record<RunNumberField, string>>, source: string): RunDetails | undefined {
+  const run: RunDetails = {};
+  for (const [key, value] of Object.entries(fields) as [RunNumberField, string | undefined][]) {
+    if (value && value.trim() !== "" && Number.isFinite(Number(value))) run[key] = Number(value);
+  }
+  if (source.trim()) run.source = source.trim();
+  return Object.keys(run).length ? run : undefined;
+}
 
 /** One workout/activity logged for a day — calories burned is a manual
  * estimate (same trust model as food calories: you know your effort better

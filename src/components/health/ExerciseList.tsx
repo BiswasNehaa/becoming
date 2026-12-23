@@ -5,12 +5,13 @@ import { formatRunPace, isRunActivity, type ExerciseEntry } from "@/lib/health";
 
 function RunSummary({ entry }: { entry: ExerciseEntry }) {
   if (!entry.run || !isRunActivity(entry.activity)) return null;
-  const { distanceKm, effort, runIntervalMin, walkIntervalMin, repeats } = entry.run;
+  const { distanceKm, effort, runIntervalMin, walkIntervalMin, repeats, source } = entry.run;
   const pace = formatRunPace(entry.durationMin, distanceKm);
   const stats = [
     distanceKm === undefined ? null : `${distanceKm} km`,
     pace,
     effort === undefined ? null : `Effort ${effort}/10`,
+    typeof source === "string" && source ? `via ${source}` : null,
   ].filter(Boolean);
   const intervals = [
     runIntervalMin === undefined ? null : `${runIntervalMin} min run`,
