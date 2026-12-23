@@ -1,3 +1,5 @@
+import { daysBetween } from "@/lib/dates";
+
 /** Weight and waist check-ins, roughly weekly. Both values are optional per
  * entry, and there is at most one entry per date. */
 export type BodyLog = {
@@ -45,14 +47,6 @@ export function upsertBodyLog(logs: BodyLog[], log: BodyLog, replacingId?: strin
   return [...logs.filter((item) => item.id !== log.id && item.id !== replacingId), log];
 }
 
-function dayNumber(date: string): number {
-  const [y, m, d] = date.split("-").map(Number);
-  return Date.UTC(y, m - 1, d) / 86_400_000;
-}
-
-export function daysBetween(from: string, to: string): number {
-  return Math.round(dayNumber(to) - dayNumber(from));
-}
 
 /** A gentle nudge once a week has passed since the last check-in, or before the first one. */
 export function checkInDue(logs: BodyLog[], today: string): { due: boolean; daysSince: number | null } {

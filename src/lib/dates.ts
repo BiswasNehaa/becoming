@@ -24,6 +24,15 @@ export function shiftDate(date: string, days: number): string {
   return calendarDateId(new Date(midnight(date).getTime() + days * DAY_MS));
 }
 
+/** Whole days from one date id to another (negative if `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  const dayNumber = (date: string) => {
+    const [y, m, d] = date.split("-").map(Number);
+    return Date.UTC(y, m - 1, d) / DAY_MS;
+  };
+  return Math.round(dayNumber(to) - dayNumber(from));
+}
+
 export function dayIdAt(date: string, minute: number): string {
   return minute < DAY_START_MIN ? shiftDate(date, -1) : date;
 }
