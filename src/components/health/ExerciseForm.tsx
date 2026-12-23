@@ -132,7 +132,7 @@ export function ExerciseForm({
               id={`${fieldId}-source`}
               value={source}
               onChange={(e) => setSource(e.target.value)}
-              className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm [color-scheme:light] dark:[color-scheme:dark] shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
             >
               <option value="">Not set</option>
               {sourceOptions.map((option) => <option key={option} value={option}>{option}</option>)}
