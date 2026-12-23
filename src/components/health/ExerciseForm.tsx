@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { makeId } from "@/lib/store";
-import { COMMON_ACTIVITIES, formatRunPace, isRunActivity, type ExerciseEntry, type RunDetails } from "@/lib/health";
+import { COMMON_ACTIVITIES, formatRunPace, isRunActivity, type ExerciseDraft, type ExerciseEntry, type RunDetails } from "@/lib/health";
 
 const numberField = (v: string) => (v.trim() === "" ? 0 : Number(v));
 const RUN_FIELDS = [
@@ -18,22 +18,25 @@ const RUN_FIELDS = [
 export function ExerciseForm({
   date,
   editingEntry,
+  plannedRun,
   onSave,
-  onCancelEdit,
+  onCancel,
 }: {
   date: string;
   editingEntry: ExerciseEntry | null;
+  plannedRun?: ExerciseDraft;
   onSave: (entry: ExerciseEntry) => Promise<boolean>;
-  onCancelEdit: () => void;
+  onCancel: () => void;
 }) {
   const fieldId = useId();
   const draftId = useRef<string | null>(null);
-  const [activity, setActivity] = useState(editingEntry?.activity ?? "");
-  const [durationMin, setDurationMin] = useState(String(editingEntry?.durationMin ?? ""));
+  const initial = editingEntry ?? plannedRun;
+  const [activity, setActivity] = useState(initial?.activity ?? "");
+  const [durationMin, setDurationMin] = useState(String(initial?.durationMin ?? ""));
   const [caloriesBurned, setCaloriesBurned] = useState(String(editingEntry?.caloriesBurned ?? ""));
   const [notes, setNotes] = useState(editingEntry?.notes ?? "");
   const [runFields, setRunFields] = useState<Partial<Record<keyof RunDetails, string>>>(() =>
-    Object.fromEntries(RUN_FIELDS.map(({ key }) => [key, String(editingEntry?.run?.[key] ?? "")])),
+    Object.fromEntries(RUN_FIELDS.map(({ key }) => [key, String(initial?.run?.[key] ?? "")])),
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -70,8 +73,8 @@ export function ExerciseForm({
     setSaving(true);
     const saved = await onSave({
       ...editingEntry,
-      id: editingEntry?.id ?? (draftId.current ??= makeId()),
-      date: editingEntry?.date ?? date,
+      id: editingEntry?.id ?? plannedRun?.id ?? (draftId.current ??= makeId()),
+      date: editingEntry?.date ?? plannedRun?.date ?? date,
       activity: activity.trim(),
       durationMin: numberField(durationMin),
       caloriesBurned: numberField(caloriesBurned),
@@ -130,8 +133,8 @@ export function ExerciseForm({
       )}
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : editingEntry ? "Save changes" : "Add exercise"}</Button>
-        {editingEntry && (
-          <Button type="button" variant="ghost" size="icon" aria-label="Cancel edit" disabled={saving} onClick={onCancelEdit}>
+        {(editingEntry || plannedRun) && (
+          <Button type="button" variant="ghost" size="icon" aria-label={editingEntry ? "Cancel edit" : "Cancel planned run"} disabled={saving} onClick={onCancel}>
             <X className="size-4" />
           </Button>
         )}

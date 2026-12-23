@@ -19,6 +19,8 @@ export type ExerciseEntry = {
   run?: RunDetails;
 };
 
+export type ExerciseDraft = Pick<ExerciseEntry, "id" | "date" | "activity" | "durationMin" | "run">;
+
 export const COMMON_ACTIVITIES = ["Walk", "Run", "Gym", "Yoga", "Cycling", "Swimming", "Sports"];
 
 export function isRunActivity(activity: string): boolean {

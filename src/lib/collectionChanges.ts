@@ -2,11 +2,19 @@ export type WithId = { id: string };
 
 export type CollectionChanges<T> = { upserts: T[]; removedIds: string[] };
 
+/** For a conditional, single-record upsert, null means the record must not exist. */
+export type ConditionalCollectionChanges<T> = CollectionChanges<T> & { expected?: T | null };
+
 function canonicalJson(value: unknown): string | undefined {
   return JSON.stringify(value, (_key, field: unknown) => {
     if (field === null || typeof field !== "object" || Array.isArray(field)) return field;
     return Object.fromEntries(Object.entries(field).sort(([a], [b]) => a.localeCompare(b)));
   });
+}
+
+export function matchesExpectedRecord<T extends WithId>(items: T[], id: string, expected: T | null): boolean {
+  const current = items.find((item) => item.id === id) ?? null;
+  return canonicalJson(current) === canonicalJson(expected);
 }
 
 export function diffCollection<T extends WithId>(before: T[], after: T[]): CollectionChanges<T> {

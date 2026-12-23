@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import cors from "cors";
 import express from "express";
 
-import { applyCollectionChanges, type WithId } from "../src/lib/collectionChanges.js";
+import { applyCollectionChanges, matchesExpectedRecord, type WithId } from "../src/lib/collectionChanges.js";
 
 /**
  * A tiny local data API for Becoming.
@@ -71,12 +71,22 @@ app.patch("/api/collections/:name", (req, res) => {
     res.status(400).json({ error: "invalid collection name" });
     return;
   }
-  const { upserts, removedIds } = req.body ?? {};
+  const { upserts, removedIds, expected } = req.body ?? {};
   if (!Array.isArray(upserts) || !upserts.every(hasId) || !Array.isArray(removedIds) || !removedIds.every((id) => typeof id === "string")) {
     res.status(400).json({ error: "invalid collection changes" });
     return;
   }
-  const items = applyCollectionChanges(readCollection(name), { upserts, removedIds });
+  if (expected !== undefined && (upserts.length !== 1 || removedIds.length || (expected !== null && (!hasId(expected) || expected.id !== upserts[0].id)))) {
+    res.status(400).json({ error: "invalid conditional collection changes" });
+    return;
+  }
+  // Keep the comparison and write in the same synchronous request handler.
+  const current = readCollection(name);
+  if (expected !== undefined && !matchesExpectedRecord(current, upserts[0].id, expected)) {
+    res.status(409).json({ error: "record changed since it was loaded" });
+    return;
+  }
+  const items = applyCollectionChanges(current, { upserts, removedIds });
   writeCollection(name, items);
   res.json(items);
 });
