@@ -10,18 +10,19 @@ import { useSaveForm } from "@/hooks/useSaveForm";
 import { applyCollectionChanges } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
 import type { ExerciseDraft, ExerciseEntry } from "@/lib/health";
-import { countRunDays, DEFAULT_RUNNING_PLAN, PLAN_WEEKS, planForDate, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
+import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, LATEST_PLAN_START_DATE, PLAN_WEEKS, planForDate, WALK_MINUTES_BEFORE_AND_AFTER, type RunningPlan } from "@/lib/runningPlan";
 import { useCollection } from "@/lib/store";
 
 export function RunningPlanCard({ date, exercise, exerciseReady }: { date: string; exercise: ExerciseEntry[]; exerciseReady: boolean }) {
   const { items, setItems, ready, loading, syncError } = useCollection<RunningPlan>("running_plan");
   const [startDraft, setStartDraft] = useState<string | null>(null);
+  const [dateError, setDateError] = useState(false);
   const dateFieldId = useId();
   const { save, saving } = useSaveForm();
 
   const plan = items.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
   const scheduled = ready ? planForDate(plan, date) : null;
-  const activeDay = scheduled && scheduled.type !== "before-start" && scheduled.type !== "complete" ? scheduled : null;
+  const activeDay = scheduled && "week" in scheduled ? scheduled : null;
   const runDraft: ExerciseDraft | null = scheduled?.type === "run" ? {
     date, activity: "Run", durationMin: scheduled.totalMinutes, run: scheduled.intervals,
   } : null;
@@ -31,7 +32,7 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
     return save(() => setItems((previous) => {
       const current = previous.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
       return applyCollectionChanges(previous, { upserts: [update(current)], removedIds: [] });
-    }));
+    }, { ifUnchanged: DEFAULT_RUNNING_PLAN.id }));
   }
 
   return (
@@ -43,6 +44,7 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
       <CardContent className="space-y-4 p-0">
         <SyncErrorBanner error={syncError} />
         {loading && <p className="text-sm text-muted-foreground">Loading running plan…</p>}
+        {scheduled?.type === "invalid-start" && <p className="text-sm text-muted-foreground">The saved start date is unsupported. Edit the start date to resume the plan.</p>}
         {scheduled?.type === "before-start" && (
           <p className="text-sm font-medium">
             Starts on {formatDateId(plan.startDate, { month: "long", day: "numeric", year: "numeric" })}
@@ -73,7 +75,10 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
                 </Button>
               )}
               {startDraft === null && (
-                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setStartDraft(plan.startDate)}>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => {
+                  setDateError(false);
+                  setStartDraft(scheduled?.type === "invalid-start" ? DEFAULT_RUNNING_PLAN.startDate : plan.startDate);
+                }}>
                   Edit start date
                 </Button>
               )}
@@ -95,14 +100,22 @@ export function RunningPlanCard({ date, exercise, exerciseReady }: { date: strin
             {startDraft !== null && (
               <form className="flex flex-wrap items-end gap-2" onSubmit={async (event) => {
                 event.preventDefault();
+                if (!isPlanStartDate(startDraft)) {
+                  setDateError(true);
+                  return;
+                }
                 if (await savePlan((current) => ({ ...current, startDate: startDraft }))) setStartDraft(null);
               }}>
                 <div className="flex flex-col gap-1">
                   <label htmlFor={dateFieldId} className="text-xs text-muted-foreground">Start date</label>
-                  <Input id={dateFieldId} type="date" className="w-40" required value={startDraft} disabled={saving} onChange={(event) => setStartDraft(event.target.value)} />
+                  <Input id={dateFieldId} type="date" className="w-40" required max={LATEST_PLAN_START_DATE} value={startDraft} disabled={saving} onChange={(event) => {
+                    setStartDraft(event.target.value);
+                    setDateError(false);
+                  }} />
                 </div>
                 <Button type="submit" size="sm" disabled={saving}>Save start date</Button>
                 <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setStartDraft(null)}>Cancel</Button>
+                {dateError && <p role="alert" className="basis-full text-xs text-muted-foreground">Choose a valid start date with a four-digit year.</p>}
               </form>
             )}
           </>

@@ -27,19 +27,31 @@ const PROGRAM = [
 
 export const PLAN_WEEKS = PROGRAM.length;
 export const WALK_MINUTES_BEFORE_AND_AFTER = 5;
+export const LATEST_PLAN_START_DATE = "9999-12-31";
 const DAYS_PER_WEEK = 7;
 
 type PlanWeek = { week: number; repeat: number; weekStart: string; nextWeekStart: string };
 type PlanDay = PlanWeek & { day: number };
 
 export type PlanForDate =
+  | { type: "invalid-start" }
   | { type: "before-start" }
   | { type: "complete" }
   | (PlanDay & { type: "walk" | "rest" })
   | (PlanDay & { type: "run"; intervals: (typeof PROGRAM)[number]; totalMinutes: number });
 
+export function isPlanStartDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  try {
+    return shiftDate(date, 0) === date;
+  } catch {
+    return false;
+  }
+}
+
 /** Look up a tracking date without reading the clock or mutating the plan. */
 export function planForDate(plan: RunningPlan, date: string): PlanForDate {
+  if (!isPlanStartDate(plan.startDate)) return { type: "invalid-start" };
   if (date < plan.startDate) return { type: "before-start" };
 
   let weekStart = plan.startDate;

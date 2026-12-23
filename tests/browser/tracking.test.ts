@@ -3,7 +3,7 @@ import { after, afterEach, before, test } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 
-import { applyCollectionChanges, type CollectionChanges, type WithId } from "../../src/lib/collectionChanges";
+import { applyCollectionChanges, matchesExpectedRecord, type ConditionalCollectionChanges, type WithId } from "../../src/lib/collectionChanges";
 
 type Row = WithId & Record<string, unknown>;
 let server: ViteDevServer;
@@ -35,7 +35,8 @@ after(async () => {
 async function openApp(initial: Record<string, Row[]> = {}) {
   const rows = new Map(Object.entries(initial));
   const failedWrites = new Set<string>();
-  const writes: { collection: string; changes: CollectionChanges<Row> }[] = [];
+  const delayedResponses = new Map<string, Promise<void>>();
+  const writes: { collection: string; changes: ConditionalCollectionChanges<Row> }[] = [];
   const context = await browser.newContext({
     viewport: { width: 360, height: 820 },
     timezoneId: "America/Los_Angeles",
@@ -49,11 +50,15 @@ async function openApp(initial: Record<string, Row[]> = {}) {
     if (!collection) return route.continue();
     const current = rows.get(collection) ?? [];
     if (route.request().method() === "PATCH") {
-      const changes = route.request().postDataJSON() as CollectionChanges<Row>;
+      const changes = route.request().postDataJSON() as ConditionalCollectionChanges<Row>;
       writes.push({ collection, changes });
       if (failedWrites.has(collection)) return route.fulfill({ status: 503, json: { error: "Test write unavailable" } });
+      if (changes.expected !== undefined && !matchesExpectedRecord(current, changes.upserts[0].id, changes.expected)) {
+        return route.fulfill({ status: 409, json: { error: "Record changed" } });
+      }
       const saved = applyCollectionChanges(current, changes);
       rows.set(collection, saved);
+      await delayedResponses.get(collection);
       await route.fulfill({ json: saved });
     } else {
       await route.fulfill({ json: current });
@@ -62,7 +67,7 @@ async function openApp(initial: Record<string, Row[]> = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
   await page.clock.setFixedTime(new Date("2026-12-24T01:00:00+05:30"));
-  return { page, rows, failedWrites, writes };
+  return { page, context, rows, failedWrites, delayedResponses, writes };
 }
 
 async function setTimes(page: Page, start: string, end: string) {
@@ -333,4 +338,76 @@ test("the running plan rolls over at 4 AM and opens a prefilled run without savi
   await page.getByText("Runs done this week: 1 / 3", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
   assert(!rows.has("time_entries"));
+});
+
+test("a stale running plan cannot replace a start date saved by another tab", async () => {
+  const { page, context, rows } = await openApp({
+    running_plan: [{ id: "default", startDate: "2026-12-24", repeatedWeeks: [] }],
+  });
+  const stale = await context.newPage();
+  stale.setDefaultTimeout(8_000);
+  for (const tab of [page, stale]) {
+    await tab.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
+    await tab.goto(base);
+    await tab.getByText("Week 1 of 8 · Day 2 of 7", { exact: true }).waitFor();
+  }
+  await page.getByRole("button", { name: "Edit start date", exact: true }).click();
+  await page.getByLabel("Start date", { exact: true }).fill("2026-12-23");
+  await page.getByRole("button", { name: "Save start date", exact: true }).click();
+  await page.getByText("Week 1 of 8 · Day 3 of 7", { exact: true }).waitFor();
+
+  const repeat = stale.getByRole("button", { name: "Repeat this week", exact: true });
+  await repeat.click();
+  await stale.getByText(/The record changed in another tab/).waitFor();
+  await stale.getByText("Week 1 of 8 · Day 3 of 7", { exact: true }).waitFor();
+  assert.deepEqual(rows.get("running_plan"), [{ id: "default", startDate: "2026-12-23", repeatedWeeks: [] }]);
+  await repeat.click();
+  await stale.getByRole("button", { name: "Undo repeat", exact: true }).waitFor();
+  assert.deepEqual(rows.get("running_plan"), [{ id: "default", startDate: "2026-12-23", repeatedWeeks: [1] }]);
+});
+
+test("saving a planned run in the background leaves the user on the new page", async () => {
+  const { page, rows, delayedResponses } = await openApp();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  delayedResponses.set("exercise_entries", promise);
+  try {
+    await page.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
+    await page.goto(base);
+    await page.getByRole("link", { name: "Mark done", exact: true }).click();
+    const sent = page.waitForRequest((request) => request.url() === `${base}/api/collections/exercise_entries` && request.method() === "PATCH");
+    await page.getByRole("button", { name: "Add exercise", exact: true }).click();
+    await sent;
+    await page.getByRole("link", { name: "Nutrition", exact: true }).click();
+    await page.waitForURL(`${base}/nutrition`);
+
+    const saved = patchResponse(page, "exercise_entries");
+    resolve();
+    const response = await saved;
+    assert(response.ok());
+    await response.finished();
+    await page.evaluate(() => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled))));
+    assert.equal(page.url(), `${base}/nutrition`);
+    assert.equal(rows.get("exercise_entries")?.length, 1);
+  } finally {
+    resolve();
+  }
+});
+
+test("an unsupported start date cannot be saved and an invalid stored date can be repaired", async () => {
+  const { page, writes, rows } = await openApp({
+    running_plan: [{ id: "default", startDate: "10000-01-01", repeatedWeeks: [] }],
+  });
+  await page.goto(base);
+  await page.getByText(/The saved start date is unsupported/).waitFor();
+  await page.getByRole("button", { name: "Edit start date", exact: true }).click();
+  const input = page.getByLabel("Start date", { exact: true });
+  const save = page.getByRole("button", { name: "Save start date", exact: true });
+  await input.fill("10000-01-01");
+  assert.equal(await input.evaluate((element: HTMLInputElement) => element.checkValidity()), false);
+  await save.click();
+  assert.equal(writes.length, 0);
+  await input.fill("2026-12-23");
+  await save.click();
+  await page.getByText("Week 1 of 8 · Day 1 of 7", { exact: true }).waitFor();
+  assert.equal(rows.get("running_plan")?.[0].startDate, "2026-12-23");
 });

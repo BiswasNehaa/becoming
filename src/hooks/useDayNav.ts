@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { useTodayId } from "@/hooks/useTodayId";
 import { formatDateId, shiftDate } from "@/lib/dates";
@@ -8,6 +8,7 @@ export function useDayNav(initialDate?: string) {
   const today = useTodayId();
   const [selected, setSelected] = useState<string | null>(initialDate ?? null);
   const viewDate = selected ?? today;
+  const goToday = useCallback(() => setSelected(null), []);
 
   function step(days: number) {
     const next = shiftDate(viewDate, days);
@@ -19,7 +20,7 @@ export function useDayNav(initialDate?: string) {
     today,
     isToday: viewDate === today,
     label: formatDateId(viewDate, { weekday: "long", month: "long", day: "numeric" }),
-    goToday: () => setSelected(null),
+    goToday,
     goPrev: () => step(-1),
     goNext: () => step(1),
   };

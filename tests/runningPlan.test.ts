@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { shiftDate, todayId } from "../src/lib/dates";
 import type { ExerciseEntry } from "../src/lib/health";
-import { countRunDays, DEFAULT_RUNNING_PLAN, planForDate } from "../src/lib/runningPlan";
+import { countRunDays, DEFAULT_RUNNING_PLAN, isPlanStartDate, planForDate } from "../src/lib/runningPlan";
 
 const start = DEFAULT_RUNNING_PLAN.startDate;
 const lookup = (offset: number, repeatedWeeks: number[] = []) =>
@@ -25,7 +25,7 @@ test("all eight program weeks use the prescribed days, intervals, and total minu
     for (const [dayIndex, type] of days.entries()) {
       const scheduled = lookup(weekIndex * 7 + dayIndex);
       assert.equal(scheduled.type, type);
-      assert(scheduled.type !== "before-start" && scheduled.type !== "complete");
+      assert("week" in scheduled);
       assert.equal(scheduled.week, weekIndex + 1);
       assert.equal(scheduled.day, dayIndex + 1);
       if (scheduled.type === "run") {
@@ -40,6 +40,14 @@ test("the day before the plan and the day after the last rest day are out of the
   assert.deepEqual(lookup(-1), { type: "before-start" });
   assert.equal(lookup(55).type, "rest");
   assert.deepEqual(lookup(56), { type: "complete" });
+});
+
+test("unsupported saved dates do not crash the dashboard's schedule lookup", () => {
+  for (const date of ["10000-01-01", "2026-02-30", "2026-13-01", "0000-01-01"]) {
+    assert(!isPlanStartDate(date));
+    assert.deepEqual(planForDate({ ...DEFAULT_RUNNING_PLAN, startDate: date }, start), { type: "invalid-start" });
+  }
+  assert(isPlanStartDate("2028-02-29"));
 });
 
 test("repeating the same week once and twice shifts later weeks; removing the last repeat undoes it", () => {

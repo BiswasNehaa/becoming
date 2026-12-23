@@ -31,15 +31,21 @@ export function Health() {
   const [goalDraft, setGoalDraft] = useState("");
   const { save: saveGoalDraft, saving: savingGoal } = useSaveForm();
   const exerciseCard = useRef<HTMLDivElement>(null);
-  const plannedRun = !editingEntry && suggestedRun?.date === viewDate ? suggestedRun : undefined;
+  const [finishedSuggestionKey, setFinishedSuggestionKey] = useState<string | null>(null);
+  const plannedRun = !editingEntry && suggestedRun?.date === viewDate && finishedSuggestionKey !== location.key ? suggestedRun : undefined;
 
   useEffect(() => {
     if (plannedRun && exerciseReady) exerciseCard.current?.scrollIntoView({ block: "start" });
   }, [plannedRun, exerciseReady]);
 
-  function clearPlannedRun() {
+  useEffect(() => {
+    if (finishedSuggestionKey !== location.key) return;
     if (isToday) goToday();
     void navigate(location.pathname, { replace: true });
+  }, [finishedSuggestionKey, location.key, location.pathname, navigate, isToday, goToday]);
+
+  function clearPlannedRun() {
+    setFinishedSuggestionKey(location.key);
   }
 
   const targets = useMemo(() => ({ ...DEFAULT_HEALTH_TARGETS, ...targetDocs[0] }), [targetDocs]);
