@@ -71,18 +71,20 @@ export function SleepCard({ date, isToday, targetHours, initialEditId }: {
 
   function reset() {
     const sessionId = editing?.id ?? draftId.current;
+    let cleared = true;
     if (sessionId) {
       try {
         clearSleepDraft(localStorage, scope, sessionId);
       } catch {
-        setError("Couldn’t clear the saved draft from this browser.");
-        return;
+        cleared = false;
       }
     }
+    // Reset the form even if the browser copy couldn't be removed; the saved
+    // night is already correct.
     setEditId(undefined);
     setEditSnapshot(undefined);
     setDraft(undefined);
-    setError("");
+    setError(cleared ? "" : "Couldn’t clear the saved draft from this browser.");
     setOverlap([]);
     setDeletePending(undefined);
     draftId.current = null;
