@@ -3,7 +3,7 @@ import type { ExerciseEntry, StepsLog } from "@/lib/health";
 import type { FoodEntry, WaterEntry } from "@/lib/nutrition";
 import type { PracticeDays } from "@/lib/practiceActivity";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
-import type { DailyReflection } from "@/lib/reflections";
+import { hasReflectionContent, type DailyReflection } from "@/lib/reflections";
 import { nightMinutesByDay, type SleepSession } from "@/lib/sleep";
 import { lastDateIds } from "@/lib/streaks";
 import { formatDuration } from "@/lib/timeMath";
@@ -39,10 +39,6 @@ export type DomainStat = {
   totalDays: number;
   detail: string;
 };
-
-function hasReflectionContent(r: DailyReflection | undefined): boolean {
-  return !!r && (r.mood !== null || !!r.productivity || Object.values(r.checks).some(Boolean) || !!r.learned || !!r.improveTomorrow);
-}
 
 export function computeDomainStats(days: string[], data: AnalysisData): DomainStat[] {
   const daySet = new Set(days);

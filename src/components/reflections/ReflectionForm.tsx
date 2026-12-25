@@ -3,8 +3,45 @@ import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { CHECK_ITEMS, MOODS, PRODUCTIVITY_LEVELS, type DailyReflection } from "@/lib/reflections";
+import { CHECK_ITEMS, ENERGY_LEVELS, MOODS, PRODUCTIVITY_LEVELS, type DailyReflection } from "@/lib/reflections";
 import { cn } from "@/lib/utils";
+
+/** A 1-5 scale; tapping the chosen value again clears it. */
+function RatingRow({
+  title,
+  levels,
+  value,
+  onChange,
+}: {
+  title: string;
+  levels: { value: number; label: string }[];
+  value: number | null | undefined;
+  onChange: (value: number | null) => void;
+}) {
+  return (
+    <div role="group" aria-label={title}>
+      <p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">{title}</p>
+      <div className="grid grid-cols-5 gap-2">
+        {levels.map((level) => (
+          <Button
+            key={level.value}
+            type="button"
+            variant="outline"
+            aria-pressed={value === level.value}
+            className={cn(
+              "h-auto min-w-0 flex-col gap-0.5 rounded-xl border-line bg-accent/40 px-1 py-2.5 text-xs",
+              value === level.value && "border-primary bg-primary/10 text-primary",
+            )}
+            onClick={() => onChange(value === level.value ? null : level.value)}
+          >
+            <span className="font-display text-lg font-bold">{level.value}</span>
+            <span className="text-[10px] leading-tight">{level.label}</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function ReflectionForm({ reflection, onSave }: { reflection: DailyReflection; onSave: (r: DailyReflection) => Promise<boolean> }) {
   const [draft, setDraft] = useState(reflection);
@@ -35,26 +72,19 @@ export function ReflectionForm({ reflection, onSave }: { reflection: DailyReflec
         </div>
       </div>
 
-      <div>
-        <p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">How productive was today?</p>
-        <div className="grid grid-cols-5 gap-2">
-          {PRODUCTIVITY_LEVELS.map((p) => (
-            <Button
-              key={p.value}
-              type="button"
-              variant="outline"
-              className={cn(
-                "h-auto flex-col gap-0.5 rounded-xl border-line bg-accent/40 px-1 py-2.5 text-xs",
-                draft.productivity === p.value && "border-primary bg-primary/10 text-primary",
-              )}
-              onClick={() => save({ ...draft, productivity: draft.productivity === p.value ? null : p.value })}
-            >
-              <span className="font-display text-lg font-bold">{p.value}</span>
-              <span className="text-[10px] leading-tight">{p.label}</span>
-            </Button>
-          ))}
-        </div>
-      </div>
+      <RatingRow
+        title="How productive was today?"
+        levels={PRODUCTIVITY_LEVELS}
+        value={draft.productivity}
+        onChange={(productivity) => save({ ...draft, productivity })}
+      />
+
+      <RatingRow
+        title="How was your energy? (optional)"
+        levels={ENERGY_LEVELS}
+        value={draft.energy}
+        onChange={(energy) => save({ ...draft, energy })}
+      />
 
       <div>
         <p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">Quick check-in</p>
