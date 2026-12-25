@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, afterEach, before, test } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
@@ -44,8 +45,18 @@ function session() {
   return { access_token: token(user.id), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: "refresh", user };
 }
 
-async function openApp({ theme = "light" }: { theme?: "light" | "dark" } = {}) {
-  const state = { password: "old-password-1", recoverRequests: [] as Record<string, unknown>[], passwordUpdates: [] as string[], signups: 0 };
+type StoredRecord = { collection: string; id: string; data: unknown };
+
+/** Mimic PostgREST's keyset paging for the export query. */
+function exportPage(records: StoredRecord[], url: URL): StoredRecord[] {
+  const sorted = [...records].sort((a, b) => a.collection.localeCompare(b.collection) || a.id.localeCompare(b.id));
+  const after = /collection\.gt\."(.*?)",and\(collection\.eq\."(.*?)",id\.gt\."(.*?)"\)/.exec(url.searchParams.get("or") ?? "");
+  const remaining = after ? sorted.filter((r) => r.collection > after[2] || (r.collection === after[2] && r.id > after[3])) : sorted;
+  return remaining.slice(0, Number(url.searchParams.get("limit") ?? remaining.length));
+}
+
+async function openApp({ theme = "light", records = [] }: { theme?: "light" | "dark"; records?: StoredRecord[] } = {}) {
+  const state = { password: "old-password-1", recoverRequests: [] as Record<string, unknown>[], passwordUpdates: [] as string[], signups: 0, exportRequests: 0 };
   const context = await browser.newContext({ viewport: { width: 360, height: 820 }, serviceWorkers: "block" });
   contexts.push(context);
   await context.addInitScript((value) => localStorage.setItem("becoming:theme", value), theme);
@@ -82,6 +93,11 @@ async function openApp({ theme = "light" }: { theme?: "light" | "dark" } = {}) {
       return json(user);
     }
     if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+    if (url.pathname === "/rest/v1/records" && url.searchParams.get("select") === "collection,id,data") {
+      state.exportRequests++;
+      assert.equal(url.searchParams.get("user_id"), `eq.${user.id}`);
+      return route.fulfill({ status: 200, json: exportPage(records, url), headers: { "access-control-allow-origin": "*" } });
+    }
     if (url.pathname.startsWith("/rest/v1/")) {
       return route.fulfill({ status: 200, json: [], headers: { "access-control-allow-origin": "*", "content-range": "*/0" } });
     }
@@ -177,4 +193,37 @@ test("changing the password checks the current one first", async () => {
   await page.getByText(/Password changed/).waitFor();
   assert.deepEqual(state.passwordUpdates, ["brand-new-pass"]);
   assert.equal(await page.getByLabel("Current password", { exact: true }).inputValue(), "");
+});
+
+test("the export downloads every record across collections, read in pages", async () => {
+  const records: StoredRecord[] = [
+    ...Array.from({ length: 1500 }, (_, i) => ({ collection: "time_entries", id: `t-${String(i).padStart(4, "0")}`, data: { id: `t-${i}`, date: "2026-12-01" } })),
+    ...Array.from({ length: 600 }, (_, i) => ({ collection: "food_entries", id: `f-${String(i).padStart(4, "0")}`, data: { id: `f-${i}`, name: i === 0 ? "=cmd" : "dal" } })),
+    { collection: "cycle_days", id: "cycle-2026-12-24", data: { id: "cycle-2026-12-24", date: "2026-12-24", restDay: true } },
+  ];
+  const { page, state } = await openApp({ records });
+  await page.goto(base);
+  await page.getByLabel("Email", { exact: true }).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill("old-password-1");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.goto(`${base}/analysis`);
+  await page.getByText("Everything you log is kept", { exact: false }).waitFor();
+  assert.equal(await page.getByText(/Clean up|older than/).count(), 0);
+  assert(await fits(page));
+
+  const [json] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON", exact: true }).click()]);
+  assert.match(json.suggestedFilename(), /^becoming-export-\d{4}-\d{2}-\d{2}\.json$/);
+  const parsed = JSON.parse(await readFile(await json.path(), "utf-8"));
+  assert.equal(parsed.collections.time_entries.length, 1500);
+  assert.equal(parsed.collections.food_entries.length, 600);
+  assert.deepEqual(parsed.collections.cycle_days, [records.at(-1)?.data]);
+  assert.equal(state.exportRequests, 4);
+  await page.getByText("Downloaded 2101 records as JSON.", { exact: true }).waitFor();
+
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV", exact: true }).click()]);
+  const text = await readFile(await csv.path(), "utf-8");
+  const lines = text.replace(/^\uFEFF/, "").trimEnd().split("\r\n");
+  assert.equal(lines.length, 2102);
+  assert.equal(lines[0], "collection,id,date,data");
+  assert(lines.some((line) => line.startsWith("cycle_days,cycle-2026-12-24,2026-12-24,")));
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, afterEach, before, test } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
@@ -46,6 +47,7 @@ async function openApp(initial: Record<string, Row[]> = {}) {
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
+    if (url.pathname === "/api/collections") return route.fulfill({ json: [...rows.keys()].filter((name) => rows.get(name)?.length).sort() });
     const collection = /^\/api\/collections\/([\w-]+)$/.exec(url.pathname)?.[1];
     if (!collection) return route.continue();
     const current = rows.get(collection) ?? [];
@@ -201,6 +203,26 @@ for (const theme of ["light", "dark"]) {
     assert.deepEqual(rows.get("body_logs")?.map(({ id }) => id), ["body-2026-12-11"]);
   });
 }
+
+test("local mode exports every collection as JSON and CSV, and failures are shown", async () => {
+  const reflection = { id: "2026-12-24", date: "2026-12-24", mood: "good", checks: {}, learned: "commas, \"quotes\"", improveTomorrow: "" };
+  const book = { id: "b1", title: "Atomic notes" };
+  const { page, context } = await openApp({ reflections: [reflection], books: [book] });
+  await page.goto(`${base}/analysis`);
+  const [json] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON", exact: true }).click()]);
+  const parsed = JSON.parse(await readFile(await json.path(), "utf-8"));
+  assert.deepEqual(parsed.collections, { books: [book], reflections: [reflection] });
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV", exact: true }).click()]);
+  const lines = (await readFile(await csv.path(), "utf-8")).split("\r\n");
+  assert.equal(lines[0], "\uFEFFcollection,id,date,data");
+  assert.equal(lines.length, 4);
+  assert(lines[2].startsWith("reflections,2026-12-24,2026-12-24,"));
+
+  await context.route(`${base}/api/collections`, (route) => route.fulfill({ status: 503, json: { error: "down" } }));
+  await page.getByRole("button", { name: "Download JSON", exact: true }).click();
+  await page.getByText("Couldn't export your data. Couldn't list your data (503).", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Download JSON", exact: true }).isDisabled(), false);
+});
 
 test("failed reminder markers are retried without another notification, including after reload", async () => {
   const { page, failedWrites, rows } = await openApp({ reminders: [{ id: "reminder", label: "Take a break", time: "00:00" }] });

@@ -56,6 +56,15 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
+app.get("/api/collections", (_req, res) => {
+  const names = fs.readdirSync(DATA_DIR)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.slice(0, -".json".length))
+    .filter((name) => COLLECTION_NAME.test(name))
+    .sort();
+  res.json(names);
+});
+
 app.get("/api/collections/:name", (req, res) => {
   const { name } = req.params;
   if (!COLLECTION_NAME.test(name)) {

@@ -17,6 +17,7 @@ The author's hosted copy is private and invite-only. Accounts there are created 
 - **Reflections:** mood, a quick check-in, what you learned and what to improve.
 - **Analysis and calendar:** day, week and month views, and a month calendar.
 - **Reminders and Quick log:** reminders, and a page where you paste a structured summary of your day to log it in one go.
+- **Your history, kept:** nothing is cleaned up automatically. Download everything as JSON or CSV from the Analysis page.
 - **A 4 AM day:** your day runs from 4 AM to 4 AM (Asia/Kolkata), so late-night activity counts toward the day you are still living.
 
 ## Tech stack
