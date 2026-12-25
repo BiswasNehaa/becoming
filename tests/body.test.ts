@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bodyLogId, checkInDue, daysBetween, parseBodyDraft, trendPoints, upsertBodyLog, type BodyLog } from "../src/lib/body";
+import { daysBetween } from "../src/lib/dates";
+import { bodyLogId, checkInDue, parseBodyDraft, trendPoints, upsertBodyLog, type BodyLog } from "../src/lib/body";
 
 const today = "2026-12-24";
 const draft = (fields: Partial<{ date: string; weight: string; waist: string; note: string }>) =>

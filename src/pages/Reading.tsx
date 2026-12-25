@@ -9,6 +9,7 @@ import { BookList } from "@/components/reading/BookList";
 import { ReadingWeeklyReviewCard } from "@/components/reading/ReadingWeeklyReviewCard";
 import { VaultForm } from "@/components/reading/VaultForm";
 import { VaultList } from "@/components/reading/VaultList";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import { useTodayId } from "@/hooks/useTodayId";
 import { usePendingReadingSessions } from "@/hooks/usePendingReadingSessions";
 import { useSaveForm } from "@/hooks/useSaveForm";
@@ -31,7 +32,8 @@ export function Reading() {
   const { pending, keepPending, clearPending } = usePendingReadingSessions();
   const { save: savePending, saving: savingSessions } = useSaveForm();
 
-  const streak = computeGroupStreak(practiceIdsMatching(practices, "reading", READING_LABELS), entriesByTrackingDay(timeEntries));
+  const { protectedDays } = useCycleRestDays();
+  const streak = computeGroupStreak(practiceIdsMatching(practices, "reading", READING_LABELS), entriesByTrackingDay(timeEntries), protectedDays);
   const completedCount = books.filter((b) => b.status === "completed").length;
   const pagesRead = books.reduce((sum, b) => sum + (b.status === "completed" ? b.pages : b.currentPage), 0);
 

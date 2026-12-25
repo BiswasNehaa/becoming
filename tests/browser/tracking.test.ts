@@ -446,6 +446,68 @@ test("the running plan rolls over at 4 AM and opens a prefilled run without savi
   assert(!rows.has("time_entries"));
 });
 
+for (const theme of ["light", "dark"]) {
+  test(`cycle tracking is off by default, and rest days pause the plan and keep streaks at 360px in ${theme}`, async () => {
+    const move = (date: string) => ({ id: `move-${date}`, date, startMin: 420, endMin: 450, categoryId: "movement" });
+    const { page, rows, failedWrites } = await openApp({
+      practices: [{ id: "movement", label: "Physical Activity", color: "#78a176", icon: "footprints" }],
+      time_entries: [move("2026-12-22"), move("2026-12-23")],
+      running_plan: [{ id: "default", startDate: "2026-12-24", repeatedWeeks: [] }],
+    });
+    await page.clock.setFixedTime(new Date("2026-12-25T12:00:00+05:30"));
+    await page.goto(base);
+    if (theme === "dark") await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+    await page.getByText("Week 1 of 8 · Day 2 of 7", { exact: true }).waitFor();
+    await page.getByText("0-day", { exact: false }).first().waitFor();
+
+    await page.goto(`${base}/health`);
+    const card = page.locator("#cycle");
+    const toggle = card.getByRole("switch", { name: "Cycle tracking", exact: true });
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    assert.equal(await card.getByLabel("Date", { exact: true }).count(), 0);
+
+    failedWrites.add("cycle_settings");
+    await toggle.click();
+    await page.getByText(/Couldn't save cycle settings/).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    failedWrites.delete("cycle_settings");
+    await toggle.click();
+    await card.getByLabel("Date", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("cycle_settings"), [{ id: "default", enabled: true }]);
+
+    await card.getByLabel("Date", { exact: true }).fill("2026-12-24");
+    await card.getByRole("switch", { name: /Rest day/ }).click();
+    await card.getByRole("button", { name: "Heavy", exact: true }).click();
+    await card.getByRole("button", { name: "Save day", exact: true }).click();
+    await card.getByText("Heavy flow · Rest day", { exact: true }).waitFor();
+    await card.getByText("Cycle day 2", { exact: true }).waitFor();
+    assert.deepEqual(rows.get("cycle_days"), [{ id: "cycle-2026-12-24", date: "2026-12-24", flow: "heavy", restDay: true }]);
+    const fits = await card.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth && el.scrollWidth <= el.clientWidth);
+    assert.equal(fits, true);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), theme === "dark");
+
+    await page.goto(base);
+    // Yesterday was a rest day, so today becomes the plan's first day and the streak carries over it.
+    await page.getByText("Week 1 of 8 · Day 1 of 7", { exact: true }).waitFor();
+    await page.getByText("2-day", { exact: false }).first().waitFor();
+
+    await page.goto(`${base}/health`);
+    await card.getByRole("switch", { name: /Rest day/ }).click();
+    await card.getByRole("button", { name: "Save day", exact: true }).click();
+    await card.getByText("Rest day", { exact: true }).waitFor();
+    await page.goto(base);
+    await page.getByText("The plan is paused today.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Mark done", exact: true }).count(), 0);
+
+    await page.goto(`${base}/health`);
+    await toggle.click();
+    await card.getByText("Your logged days are kept and come back when you turn it on.", { exact: true }).waitFor();
+    await page.goto(base);
+    await page.getByText("Week 1 of 8 · Day 2 of 7", { exact: true }).waitFor();
+    assert.equal(rows.get("cycle_days")?.length, 2);
+  });
+}
+
 test("a stale running plan cannot replace a start date saved by another tab", async () => {
   const { page, context, rows } = await openApp({
     running_plan: [{ id: "default", startDate: "2026-12-24", repeatedWeeks: [] }],

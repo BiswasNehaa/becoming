@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { RoadmapBoard } from "@/components/learning/RoadmapBoard";
 import { TopicForm } from "@/components/learning/TopicForm";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import { useTodayId } from "@/hooks/useTodayId";
 import { useCollection } from "@/lib/store";
 import { LEARNING_LABELS, practiceIdsMatching, type Practice } from "@/lib/practices";
@@ -22,7 +23,8 @@ export function Learning() {
   const learningIds = useMemo(() => practiceIdsMatching(practices, "learning", LEARNING_LABELS), [practices]);
   const [editingTopic, setEditingTopic] = useState<LearningTopic | null>(null);
 
-  const streak = computeGroupStreak(learningIds, timeEntries);
+  const { protectedDays } = useCycleRestDays();
+  const streak = computeGroupStreak(learningIds, timeEntries, protectedDays);
   const monthMinutes = useMemo(() => {
     const monthPrefix = today.slice(0, 7);
     return timeEntries

@@ -23,6 +23,7 @@ import { DayTimeline } from "@/components/timelog/DayTimeline";
 import { EntryForm } from "@/components/timelog/EntryForm";
 import { EntryList } from "@/components/timelog/EntryList";
 import { StreakBoard } from "@/components/timelog/StreakBoard";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import { useDayNav } from "@/hooks/useDayNav";
 import { useNutritionLinkedStreaks } from "@/hooks/useNutritionLinkedStreaks";
 import { usePractices } from "@/hooks/usePractices";
@@ -72,7 +73,8 @@ export function Dashboard() {
   const progressPct = practices.length > 0 ? Math.round((practicesDone / practices.length) * 100) : 0;
   const focusPractices = useMemo(() => practices.filter((p) => p.isFocus), [practices]);
   const focusDoneToday = focusPractices.filter((p) => focusStatus(activity.get(p.id)?.get(today), p.targetMinutes).done).length;
-  const overallStreak = computeOverallDayStreak(practices.map((p) => p.id), activity);
+  const { protectedDays } = useCycleRestDays();
+  const overallStreak = computeOverallDayStreak(practices.map((p) => p.id), activity, undefined, undefined, protectedDays);
 
   async function saveEntry(blocks: TimeEntry[]) {
     const saved = await setAllEntries((prev) => applyCollectionChanges(prev, { upserts: blocks, removedIds: [] }));

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { DayNavHeader } from "@/components/DayNavHeader";
 import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { BodyCard } from "@/components/health/BodyCard";
+import { CycleCard } from "@/components/health/CycleCard";
 import { ExerciseForm } from "@/components/health/ExerciseForm";
 import { ExerciseList } from "@/components/health/ExerciseList";
 import { HealthWeeklyReviewCard } from "@/components/health/HealthWeeklyReviewCard";
@@ -209,6 +210,8 @@ export function Health() {
       </Card>
 
       <BodyCard today={today} />
+
+      <CycleCard today={today} />
 
       <Card className="glass-panel rounded-3xl border-0 p-6 shadow-none sm:p-8">
         <CardHeader className="p-0">

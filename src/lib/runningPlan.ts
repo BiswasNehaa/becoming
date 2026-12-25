@@ -41,6 +41,7 @@ export type PlanForDate =
   | { type: "invalid-start" }
   | { type: "before-start" }
   | { type: "complete" }
+  | { type: "cycle-rest" }
   | (PlanDay & { type: "walk" | "rest" })
   | (PlanDay & { type: "run"; intervals: (typeof PROGRAM)[number]; totalMinutes: number });
 
@@ -92,8 +93,44 @@ function* scheduledWeeks(plan: RunningPlan): Generator<ScheduledWeek> {
   }
 }
 
+/*
+ * Rest days (from cycle tracking) pause the plan: each one on or after the
+ * start date pushes every later session back by a day. The stored plan keeps
+ * its dates in "plan time", where rest days don't exist, so these helpers
+ * convert between real dates and plan time at the edges.
+ */
+type RestDays = readonly string[];
+
+function restDaysFor(plan: RunningPlan, restDays: RestDays): string[] {
+  return [...new Set(restDays)].filter((date) => date >= plan.startDate).sort();
+}
+
+/** The plan-time date for a real date (a rest day maps to the next session). */
+function toPlanDate(date: string, rests: string[]): string {
+  return shiftDate(date, -rests.filter((rest) => rest < date).length);
+}
+
+/** The first real date that isn't a rest day for a plan-time date. */
+function toRealDate(planDate: string, rests: string[]): string {
+  let real = planDate;
+  for (const rest of rests) {
+    if (rest <= real) real = shiftDate(real, 1);
+    else break;
+  }
+  return real;
+}
+
 /** Look up a tracking date without reading the clock or mutating the plan. */
-export function planForDate(plan: RunningPlan, date: string): PlanForDate {
+export function planForDate(plan: RunningPlan, date: string, restDays: RestDays = []): PlanForDate {
+  const rests = restDaysFor(plan, restDays);
+  if (!rests.length || date < plan.startDate) return planForPlanDate(plan, date);
+  const found = planForPlanDate(plan, toPlanDate(date, rests));
+  if (!("week" in found)) return found;
+  if (rests.includes(date)) return { type: "cycle-rest" };
+  return { ...found, weekStart: toRealDate(found.weekStart, rests), nextWeekStart: toRealDate(found.nextWeekStart, rests) };
+}
+
+function planForPlanDate(plan: RunningPlan, date: string): PlanForDate {
   if (!isPlanStartDate(plan.startDate, plan)) return { type: "invalid-start" };
   if (date < plan.startDate) return { type: "before-start" };
 
@@ -113,7 +150,10 @@ export function planForDate(plan: RunningPlan, date: string): PlanForDate {
   return { type: "complete" };
 }
 
-export function repeatRunningPlanWeek(plan: RunningPlan, date: string): RunningPlan {
+export function repeatRunningPlanWeek(plan: RunningPlan, realDate: string, restDays: RestDays = []): RunningPlan {
+  const rests = restDaysFor(plan, restDays);
+  if (rests.includes(realDate)) return plan;
+  const date = toPlanDate(realDate, rests);
   if (!isPlanStartDate(plan.startDate, plan) || date < plan.startDate) return plan;
   let next = plan;
   let appendStart = date;
@@ -136,8 +176,11 @@ export function repeatRunningPlanWeek(plan: RunningPlan, date: string): RunningP
   return isPlanStartDate(next.startDate, next) ? next : plan;
 }
 
-export function undoRunningPlanRepeat(plan: RunningPlan, date: string, exercise: ExerciseEntry[]): RunningPlan {
+export function undoRunningPlanRepeat(plan: RunningPlan, realDate: string, loggedExercise: ExerciseEntry[], restDays: RestDays = []): RunningPlan {
   if (!isPlanStartDate(plan.startDate, plan)) return plan;
+  const rests = restDaysFor(plan, restDays);
+  const date = toPlanDate(realDate, rests);
+  const exercise = rests.length ? loggedExercise.map((entry) => ({ ...entry, date: toPlanDate(entry.date, rests) })) : loggedExercise;
   let latest: RepeatSlot | undefined;
   let wouldShiftLoggedWeek = false;
   for (const { weekStart, nextWeekStart, slot } of [...scheduledWeeks(plan)].reverse()) {

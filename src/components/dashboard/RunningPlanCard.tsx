@@ -6,6 +6,7 @@ import { SyncErrorBanner } from "@/components/SyncErrorBanner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import { useSaveForm } from "@/hooks/useSaveForm";
 import { applyCollectionChanges, matchesExpectedRecord } from "@/lib/collectionChanges";
 import { formatDateId } from "@/lib/dates";
@@ -26,13 +27,14 @@ export function RunningPlanCard({ date, exercise, exerciseReady, refreshExercise
   const dateFieldId = useId();
   const { save, saving } = useSaveForm();
   const navigate = useNavigate();
+  const { restDays } = useCycleRestDays();
 
   const plan = items.find((item) => item.id === DEFAULT_RUNNING_PLAN.id) ?? DEFAULT_RUNNING_PLAN;
-  const scheduled = ready ? planForDate(plan, date) : null;
+  const scheduled = ready ? planForDate(plan, date, restDays) : null;
   const activeDay = scheduled && "week" in scheduled ? scheduled : null;
   const runLogged = exercise.some((entry) => entry.date === date && isRunActivity(entry.activity));
-  const proposedUndo = ready && exerciseReady ? undoRunningPlanRepeat(plan, date, exercise) : plan;
-  const canRepeat = (activeDay || scheduled?.type === "complete") && repeatRunningPlanWeek(plan, date) !== plan;
+  const proposedUndo = ready && exerciseReady ? undoRunningPlanRepeat(plan, date, exercise, restDays) : plan;
+  const canRepeat = (activeDay || scheduled?.type === "complete") && repeatRunningPlanWeek(plan, date, restDays) !== plan;
 
   function openRun() {
     if (scheduled?.type !== "run" || !exerciseReady || runLogged) return;
@@ -59,12 +61,12 @@ export function RunningPlanCard({ date, exercise, exerciseReady, refreshExercise
         setUndoMessage("Couldn't check the exercise log. The repeat was kept.");
         return false;
       }
-      const checkedUndo = undoRunningPlanRepeat(plan, date, latest);
+      const checkedUndo = undoRunningPlanRepeat(plan, date, latest, restDays);
       if (!matchesExpectedRecord([checkedUndo], plan.id, proposedUndo)) {
         setUndoMessage("The exercise log changed. Review the updated plan before undoing a repeat.");
         return false;
       }
-      return savePlan((current) => undoRunningPlanRepeat(current, date, latest));
+      return savePlan((current) => undoRunningPlanRepeat(current, date, latest, restDays));
     });
   }
 
@@ -85,6 +87,12 @@ export function RunningPlanCard({ date, exercise, exerciseReady, refreshExercise
           </p>
         )}
         {scheduled?.type === "complete" && <p className="text-sm font-medium">Plan complete</p>}
+        {scheduled?.type === "cycle-rest" && (
+          <div className="space-y-1">
+            <p className="text-sm font-medium">Rest day</p>
+            <p className="text-sm text-muted-foreground">The plan is paused today. Your next session moves to the next day, and the rest of the plan moves with it.</p>
+          </div>
+        )}
         {activeDay && (
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">
@@ -120,7 +128,7 @@ export function RunningPlanCard({ date, exercise, exerciseReady, refreshExercise
               {canRepeat && (
                 <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => {
                   setUndoMessage(null);
-                  return save(() => savePlan((current) => repeatRunningPlanWeek(current, date)));
+                  return save(() => savePlan((current) => repeatRunningPlanWeek(current, date, restDays)));
                 }}>
                   {activeDay ? "Repeat this week" : "Repeat last week"}
                 </Button>

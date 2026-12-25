@@ -1,4 +1,5 @@
 import { PracticeManager } from "@/components/timelog/PracticeManager";
+import { useCycleRestDays } from "@/hooks/useCycleRestDays";
 import type { PracticeDays } from "@/lib/practiceActivity";
 import { PRACTICE_ICONS, type Practice, type PracticeIconKey } from "@/lib/practices";
 import { todayId } from "@/lib/store";
@@ -20,6 +21,7 @@ export function StreakBoard({
   onRemovePractice: (id: string) => void;
   onToggleLearning: (id: string, value: boolean) => void;
 }) {
+  const { protectedDays } = useCycleRestDays();
   const days = lastDateIds(STRIP_DAYS);
   const today = todayId();
 
@@ -36,7 +38,7 @@ export function StreakBoard({
       ) : (
         <div className="space-y-1">
         {practices.map((practice) => {
-          const streak = computeCategoryStreak(practice.id, activity);
+          const streak = computeCategoryStreak(practice.id, activity, undefined, undefined, protectedDays);
           const loggedDates = activity.get(practice.id);
           const Icon = PRACTICE_ICONS[practice.icon];
           return (

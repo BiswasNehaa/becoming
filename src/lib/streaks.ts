@@ -18,21 +18,32 @@ export type CategoryStreak = {
   last7Minutes: number;
 };
 
-export function computeCategoryStreak(categoryId: string, activity: PracticeDays, lookbackDays = 30, ending = todayId()): CategoryStreak {
-  const days = lastDateIds(lookbackDays, ending);
-  const today = days[days.length - 1];
+/** Days that neither extend nor break a streak (cycle rest days). */
+export type ProtectedDays = ReadonlySet<string>;
+const NO_PROTECTED_DAYS: ProtectedDays = new Set();
 
-  const minutesByDate = activity.get(categoryId);
-
+/** Count back from the end: active days add one, protected days are skipped, anything else stops. */
+function currentRun(days: string[], isActive: (date: string) => boolean, protectedDays: ProtectedDays): number {
   let idx = days.length - 1;
-  if (days[idx] === today && !minutesByDate?.has(today)) {
-    idx--; // today not logged yet — don't count it as a break
-  }
+  if (idx >= 0 && !isActive(days[idx])) idx--; // today isn't over yet, so it can't break the streak
   let current = 0;
   for (; idx >= 0; idx--) {
-    if (minutesByDate?.has(days[idx])) current++;
-    else break;
+    if (isActive(days[idx])) current++;
+    else if (!protectedDays.has(days[idx])) break;
   }
+  return current;
+}
+
+export function computeCategoryStreak(
+  categoryId: string,
+  activity: PracticeDays,
+  lookbackDays = 30,
+  ending = todayId(),
+  protectedDays: ProtectedDays = NO_PROTECTED_DAYS,
+): CategoryStreak {
+  const days = lastDateIds(lookbackDays, ending);
+  const minutesByDate = activity.get(categoryId);
+  const current = currentRun(days, (date) => !!minutesByDate?.has(date), protectedDays);
 
   const last7 = days.slice(-7);
   const last7Count = last7.filter((d) => minutesByDate?.has(d)).length;
@@ -43,31 +54,29 @@ export function computeCategoryStreak(categoryId: string, activity: PracticeDays
 
 /** Streak across several category ids at once — folds them into one id so
  * the single-category logic above can be reused unchanged. */
-export function computeGroupStreak(ids: string[], entries: TimeEntry[]): CategoryStreak {
+export function computeGroupStreak(ids: string[], entries: TimeEntry[], protectedDays: ProtectedDays = NO_PROTECTED_DAYS): CategoryStreak {
   const set = new Set(ids);
   const grouped = entries.filter((entry) => set.has(entry.categoryId)).map((entry) => ({ ...entry, categoryId: "group" }));
-  return computeCategoryStreak("group", buildPracticeDays(grouped));
+  return computeCategoryStreak("group", buildPracticeDays(grouped), undefined, undefined, protectedDays);
 }
 
 /** Consecutive-day counts of "at least one of these practices happened" —
  * an overall-consistency streak rather than any single practice's. `best`
  * is the longest such run within the lookback window, not just the
  * current one. */
-export function computeOverallDayStreak(practiceIds: string[], activity: PracticeDays, lookbackDays = 90, ending = todayId()): { current: number; best: number } {
+export function computeOverallDayStreak(
+  practiceIds: string[],
+  activity: PracticeDays,
+  lookbackDays = 90,
+  ending = todayId(),
+  protectedDays: ProtectedDays = NO_PROTECTED_DAYS,
+): { current: number; best: number } {
   const days = lastDateIds(lookbackDays, ending);
-  const today = days[days.length - 1];
   const activeDates = new Set<string>();
   for (const id of practiceIds) {
     for (const date of activity.get(id)?.keys() ?? []) activeDates.add(date);
   }
-
-  let idx = days.length - 1;
-  if (days[idx] === today && !activeDates.has(today)) idx--;
-  let current = 0;
-  for (; idx >= 0; idx--) {
-    if (activeDates.has(days[idx])) current++;
-    else break;
-  }
+  const current = currentRun(days, (date) => activeDates.has(date), protectedDays);
 
   let best = 0;
   let run = 0;
@@ -75,7 +84,7 @@ export function computeOverallDayStreak(practiceIds: string[], activity: Practic
     if (activeDates.has(day)) {
       run++;
       best = Math.max(best, run);
-    } else {
+    } else if (!protectedDays.has(day)) {
       run = 0;
     }
   }
